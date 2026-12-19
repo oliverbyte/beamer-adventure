@@ -172,13 +172,37 @@ function buildFountain(it) {
     Bodies.rectangle(x, y - 52 * s, 6 * s, 24 * s, o),                   // spout
   ];
   solids.push(...parts); Composite.add(engine.world, parts);
-  fountains.push({ it, t: 0 });
+  const N = 28, g0 = fountGeo(it);
+  fountains.push({ it, t: 0, N, h: new Array(N).fill(0), v: new Array(N).fill(0), E: 17 * g0.s });
 }
-const WATER_CAT = 0x0020, WATER_LIFE = 840;
-// All fountain water is one kind of particle (small round Matter drops): the jet, the water standing in the basin and what spills over the
-// rim behave the same, so the basin fills up, sloshes when the jet falls back in, and the surplus runs over both rims and off sideways.
-const inBasin = (f, p) => { const g = fountGeo(f.it); return Math.abs(p.x - f.it.x) < g.W && p.y > f.it.y - 62 * g.s && p.y < f.it.y - 38 * g.s; };
+const WATER_CAT = 0x0020, JET_CAT = 0x0100, WATER_LIFE = 840;
+// Basin water = a row of spring-coupled columns (the classic height-field wave model: every column is pulled back to its rest level
+// by a spring and passes its motion on to its neighbours, so a splash runs through the basin as a damped wave and sloshes against the walls).
+// Drops of the jet that fall back into the basin splash into it; waves that rise above the rim spill over as drops that run off sideways.
+function waveStep(f, s) {
+  const { N, h, v } = f, k = 0.03, damp = 0.018, spread = 0.22;
+  for (let i = 0; i < N; i++) { v[i] += -k * h[i] - damp * v[i]; h[i] += v[i]; }
+  for (let pass = 0; pass < 4; pass++) {
+    const dl = new Array(N).fill(0);
+    for (let i = 0; i < N; i++) {
+      const l = i > 0 ? h[i - 1] : h[i], r = i < N - 1 ? h[i + 1] : h[i];
+      dl[i] = spread * (l + r - 2 * h[i]) * 0.5;
+    }
+    for (let i = 0; i < N; i++) { v[i] += dl[i]; h[i] += dl[i]; }
+  }
+  const lim = 9 * s; for (let i = 0; i < N; i++) h[i] = Math.max(-lim, Math.min(lim, h[i]));
+}
+function fountSurface(f, g, i) { return f.it.y - 40 * g.s - (f.E + f.h[i]); }   // y of column i's water surface
 function stepWater() {
+  if (fountains.length) for (const d of dyn) {
+    if (d.body.label !== "block") continue;
+    let px = blockProxies.get(d.body);
+    if (!px) {
+      px = Bodies.rectangle(d.body.position.x, d.body.position.y, 2 * d.it.r, 2 * d.it.r, { isStatic: true, label: "waterproxy", collisionFilter: { category: 0x0080, mask: WATER_CAT } });
+      Composite.add(engine.world, px); blockProxies.set(d.body, px);
+    }
+    Body.setPosition(px, d.body.position);
+  }
   if (fountains.length) for (const d of dyn) {
     if (d.body.label !== "block") continue;
     let px = blockProxies.get(d.body);
@@ -190,30 +214,73 @@ function stepWater() {
   }
   for (const f of fountains) {
     f.t++;
-    if (f.t % 3) continue;
-    const g = fountGeo(f.it), v = 6.8 * Math.sqrt(g.s);
-    if (water.length >= 520) { Composite.remove(engine.world, water.shift().b); }
-    const b = Bodies.circle(f.it.x + (Math.random() - 0.5) * 2, f.it.y - g.tip, g.r, {
-      friction: 0, frictionStatic: 0, restitution: 0.04, frictionAir: 0.002, density: 0.0006, slop: 0.3, label: "water",
-      collisionFilter: { category: WATER_CAT, mask: 0x0001 | 0x0080 | WATER_CAT },   // only the scenery, blocks (via proxy) and other drops - not the figure, marbles, balloons
-    });
-    Body.setVelocity(b, { x: (Math.random() - 0.5) * 1.8, y: -(v + (Math.random() - 0.5) * 1.2) });
-    Composite.add(engine.world, b); water.push({ b, t: 0 });
+    const g = fountGeo(f.it), s = g.s, v0 = 6.8 * Math.sqrt(s), x0 = f.it.x, y0 = f.it.y, inner = g.W - 3 * s, N = f.N;
+    waveStep(f, s);
+    f.E = Math.min(f.E, 17.4 * s);
+    if (!(f.t % 3)) {
+      if (water.length >= 420) { Composite.remove(engine.world, water.shift().b); }
+      const b = Bodies.circle(x0 + (Math.random() - 0.5) * 2, y0 - g.tip, g.r, {
+        friction: 0, frictionStatic: 0, restitution: 0.04, frictionAir: 0.002, density: 0.0006, slop: 0.3, label: "water",
+        collisionFilter: { category: JET_CAT, mask: 0x0001 | 0x0080 },   // the jet drops only touch the scenery (no drop-drop collisions: a clean arc)
+      });
+      Body.setVelocity(b, { x: (Math.random() - 0.5) * 1.8, y: -(v0 + (Math.random() - 0.5) * 1.2) });
+      Composite.add(engine.world, b); water.push({ b, t: 0, jet: true });
+    }
+    // drops falling into the basin splash into the surface and add to its volume
+    for (let i = water.length - 1; i >= 0; i--) {
+      const w = water[i], p = w.b.position, vy = w.b.velocity.y;
+      if (w.jet && vy > 0 && p.y > y0 - 58 * s && Math.abs(p.x - x0) >= g.W + 3 * s) { w.jet = false; w.b.collisionFilter.category = WATER_CAT; w.b.collisionFilter.mask = 0x0001 | 0x0080 | WATER_CAT; }   // a drop that missed the basin joins the water on the ground
+      if (vy > 0 && Math.abs(p.x - x0) < inner - 1 && p.y > y0 - 58 * s - 2 && p.y < y0 - 38 * s) {
+        const c = Math.max(0, Math.min(N - 1, Math.floor((p.x - (x0 - inner)) / (2 * inner) * N)));
+        if (p.y >= fountSurface(f, g, c) - 2) {
+          const kick = Math.min(3.2 * s, vy * 0.5 * s);
+          for (let d = -2; d <= 2; d++) if (c + d >= 0 && c + d < N) f.v[c + d] += kick * (d ? 0.4 / Math.abs(d) : 1);
+          f.E += 0.1 * s; Composite.remove(engine.world, w.b); water.splice(i, 1);
+        }
+      }
+    }
+    // overflow: a wave that crests over the rim (or a full basin) spills a drop over that side
+    if (!(f.t % 5)) {
+      for (const side of [-1, 1]) {
+        const ci = side < 0 ? 0 : N - 1, depth = f.E + f.h[ci];
+        if (depth > 17 * s) {
+          f.E -= 0.1 * s; f.h[ci] -= 0.4 * s;
+          const b = Bodies.circle(x0 + side * (g.W + 1.5 * s), y0 - 58 * s - g.r - 1, g.r, {
+            friction: 0, frictionStatic: 0, restitution: 0.04, frictionAir: 0.002, density: 0.0006, slop: 0.3, label: "water",
+            collisionFilter: { category: WATER_CAT, mask: 0x0001 | 0x0080 | WATER_CAT },
+          });
+          Body.setVelocity(b, { x: side * (0.9 + Math.random() * 0.8), y: -0.4 });
+          Composite.add(engine.world, b); water.push({ b, t: 0 });
+        }
+      }
+    }
   }
   for (let i = water.length - 1; i >= 0; i--) {
     const w = water[i], p = w.b.position;
-    if (fountains.some(f => inBasin(f, p))) w.t = Math.min(w.t, 200);   // water standing in a basin stays
     if (++w.t > WATER_LIFE || p.y > WORLD.h + 60 || p.x < -60 || p.x > WORLD.w + 60) { Composite.remove(engine.world, w.b); water.splice(i, 1); }
   }
 }
 function drawWater() {
-  if (!water.length) return;
-  ctx.save(); ctx.fillStyle = "#fff"; ctx.beginPath();
-  for (const w of water) {
-    const p = w.b.position, r = w.b.circleRadius * (w.t > WATER_LIFE - 60 ? (WATER_LIFE - w.t) / 60 : 1);   // shrinks away at the end of its life
-    ctx.moveTo(p.x + r, p.y); ctx.arc(p.x, p.y, Math.max(0.2, r), 0, 7);
+  ctx.save();
+  for (const f of fountains) {   // basin: wavy surface over the basin floor
+    const g = fountGeo(f.it), s = g.s, x0 = f.it.x, inner = g.W - 3 * s, fl = f.it.y - 40 * s;
+    ctx.beginPath(); ctx.moveTo(x0 - inner, fl);
+    for (let i = 0; i < f.N; i++) ctx.lineTo(x0 - inner + (i + 0.5) / f.N * 2 * inner, fountSurface(f, g, i));
+    ctx.lineTo(x0 + inner, fl); ctx.closePath();
+    ctx.fillStyle = "rgba(255,255,255,.28)"; ctx.fill();
+    ctx.beginPath();
+    for (let i = 0; i < f.N; i++) { const px = x0 - inner + (i + 0.5) / f.N * 2 * inner, py = fountSurface(f, g, i); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.stroke();
   }
-  ctx.fill(); ctx.restore();
+  if (water.length) {
+    ctx.fillStyle = "#fff"; ctx.beginPath();
+    for (const w of water) {
+      const p = w.b.position, r = w.b.circleRadius * (w.t > WATER_LIFE - 60 ? (WATER_LIFE - w.t) / 60 : 1);   // shrinks away at the end of its life
+      ctx.moveTo(p.x + r, p.y); ctx.arc(p.x, p.y, Math.max(0.2, r), 0, 7);
+    }
+    ctx.fill();
+  }
+  ctx.restore();
 }
 function drawFountain(it) {
   const g = fountGeo(it), s = g.s, x = it.x, y = it.y;
