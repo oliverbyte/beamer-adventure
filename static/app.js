@@ -1395,10 +1395,11 @@ function frame(now) {
   const n = inp.pads || 0;
   const txt2 = n === 0 ? "no controller - press a button on the Xbox controller"
     : n === 1 ? "🎮 1 controller: " + nm(inp.padName)
-    : `🎮 ${n} controllers: P1 ${nm(inp.padName)} · P2 ${nm(inp.p2 && inp.p2.padName)}` + (twoP ? " · 2 player race" : " · 2 players from the next level start") + (n > 2 ? ` (${n - 2} more ignored)` : "");
+    : `🎮 ${n} controllers: P1 ${nm(inp.padName)} · P2 ${nm(inp.p2 && inp.p2.padName)}` + (twoP ? " · 2 player race" : " · joining...") + (n > 2 ? ` (${n - 2} more ignored)` : "");
   if (txt2 !== padTxt) { padTxt = txt2; $("pad").textContent = txt2; }
-  // browsers only list a controller after its first button press: a 2nd controller showing up while player 1 still sleeps (level just started) joins the race
-  if (mode === "play" && stick.sleep && stick.sleep.phase === "sleep" && (inp.pads >= 2) !== twoP && !advancing) setupPlayers();
+  // browsers only list a controller after its first button press
+  // (a 2nd controller joins at once, any time; it only leaves at a level start or while player 1 still sleeps)
+  if (mode === "play" && !advancing && goalT === 0 && ((inp.pads >= 2 && !twoP) || (inp.pads < 2 && twoP && stick.sleep && stick.sleep.phase === "sleep"))) setupPlayers();
   while (acc >= STEP) {
     if (mode === "play") {
       inp.jump = pendingJump; pendingJump = false;
