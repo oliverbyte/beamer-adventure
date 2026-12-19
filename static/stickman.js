@@ -532,6 +532,15 @@ class Stickman {
       if (s.t >= WAKE) {
         this.body.parts.forEach((p, i) => (p.collisionFilter.mask = s.mask[i]));
         this.placeRef(bed.x, standY, 0);
+        // standing up inside a line / wall would make the physics shove the figure far away: pick the nearest free spot instead
+        const hit = () => Query.collides(this.body, this.solids.filter(o => o !== this.carry)).length > 0;
+        if (hit()) {
+          search: for (let dy = 0; dy <= 60; dy += 3) for (const dx of [0, 6, -6, 12, -12, 20, -20, 30, -30]) {
+            this.placeRef(bed.x + dx * S, standY - dy * S, 0);
+            if (!hit()) break search;
+          }
+          if (hit()) this.placeRef(bed.x, standY, 0);   // nothing free nearby: stay put
+        }
         this.sleep = null; this.idleT = 240;
         // no stretching routine any more: control is free right away; a short yawn plays only while the figure stands still
         this.emote = { name: "yawn", dur: 90, t: 0 }; this.lastEmote = "yawn"; this.snd("yawn");
