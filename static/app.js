@@ -879,10 +879,10 @@ function setupPlayers() {
   winner = 0;
   if (!want) {
     if (stick2) { Composite.remove(engine.world, stick2.body); stick2 = null; }
-    stick.group = 0; twoP = false;
+    stick.group = 0; stick.body.parts.forEach(p => (p.collisionFilter.group = 0)); twoP = false;
     return;
   }
-  stick.group = -1;
+  stick.group = -1; stick.body.parts.forEach(p => (p.collisionFilter.group = -1));
   if (!stick2) {
     stick2 = new Stickman(engine); stick2.hair = true; stick2.group = -1;
     wire(stick2);
@@ -1374,6 +1374,8 @@ function frame(now) {
     : n === 1 ? "🎮 1 controller: " + nm(inp.padName)
     : `🎮 ${n} controllers: P1 ${nm(inp.padName)} · P2 ${nm(inp.p2 && inp.p2.padName)}` + (twoP ? " · 2 player race" : " · 2 players from the next level start") + (n > 2 ? ` (${n - 2} more ignored)` : "");
   if (txt2 !== padTxt) { padTxt = txt2; $("pad").textContent = txt2; }
+  // browsers only list a controller after its first button press: a 2nd controller showing up while player 1 still sleeps (level just started) joins the race
+  if (mode === "play" && stick.sleep && stick.sleep.phase === "sleep" && (inp.pads >= 2) !== twoP && !advancing) setupPlayers();
   while (acc >= STEP) {
     if (mode === "play") {
       inp.jump = pendingJump; pendingJump = false;
