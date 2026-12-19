@@ -55,7 +55,8 @@ let solids = [];
 let hotairs = [];             // hot air balloons {it, x, y, vx, dir, parts}
 let planes = [];              // biplanes {it, x, y (wheel line), vx, vy, dir, onGround, s}
 let water = [];               // fountain water: small circles {b, t}
-let fountains = [];           // {it, t}
+let fountains = [];
+let blockProxies = new Map();   // static stand-ins of the blocks that only water collides with (water can never push a block away)           // {it, t}
 let horns = [];               // trumpets lying around {it, taken}
 let chutes = [];              // parachutes lying around {it, taken}
 let clouds = [];              // drifting clouds {it, x}
@@ -125,7 +126,7 @@ function rebuild() {
   Composite.add(engine.world, solids);
   stick.solids = solids; if (stick2) stick2.solids = solids;
   for (const w of water) Composite.remove(engine.world, w.b);
-  water = []; fountains = [];
+  water = []; fountains = []; blockProxies = new Map();
   // balls and balloons
   for (const d of dyn) { Composite.remove(engine.world, d.body); d.con && Composite.remove(engine.world, d.con); }
   dyn = [];
@@ -193,6 +194,15 @@ function waveStep(f, s) {
 }
 function fountSurface(f, g, i) { return f.it.y - 40 * g.s - (f.E + f.h[i]); }   // y of column i's water surface
 function stepWater() {
+  if (fountains.length) for (const d of dyn) {
+    if (d.body.label !== "block") continue;
+    let px = blockProxies.get(d.body);
+    if (!px) {
+      px = Bodies.rectangle(d.body.position.x, d.body.position.y, 2 * d.it.r, 2 * d.it.r, { isStatic: true, label: "waterproxy", collisionFilter: { category: 0x0080, mask: WATER_CAT } });
+      Composite.add(engine.world, px); blockProxies.set(d.body, px);
+    }
+    Body.setPosition(px, d.body.position);
+  }
   for (const f of fountains) {
     f.t++;
     const g = fountGeo(f.it), s = g.s, v0 = 6.8 * Math.sqrt(s), x0 = f.it.x, y0 = f.it.y, inner = g.W - 3 * s, N = f.N;
@@ -202,7 +212,7 @@ function stepWater() {
       if (water.length >= 420) { Composite.remove(engine.world, water.shift().b); }
       const b = Bodies.circle(x0 + (Math.random() - 0.5) * 2, y0 - g.tip, g.r, {
         friction: 0, frictionStatic: 0, restitution: 0.04, frictionAir: 0.002, density: 0.0006, slop: 0.3, label: "water",
-        collisionFilter: { category: WATER_CAT, mask: 0x0001 | WATER_CAT },   // only the scenery and other drops (not the figure, marbles, balloons)
+        collisionFilter: { category: WATER_CAT, mask: 0x0001 | 0x0080 | WATER_CAT },   // only the scenery and other drops (not the figure, marbles, balloons)
       });
       Body.setVelocity(b, { x: (Math.random() - 0.5) * 1.8, y: -(v0 + (Math.random() - 0.5) * 1.2) });
       Composite.add(engine.world, b); water.push({ b, t: 0 });
@@ -227,7 +237,7 @@ function stepWater() {
           f.E -= 0.1 * s; f.h[ci] -= 0.4 * s;
           const b = Bodies.circle(x0 + side * (g.W + 1.5 * s), y0 - 58 * s - g.r - 1, g.r, {
             friction: 0, frictionStatic: 0, restitution: 0.04, frictionAir: 0.002, density: 0.0006, slop: 0.3, label: "water",
-            collisionFilter: { category: WATER_CAT, mask: 0x0001 | WATER_CAT },
+            collisionFilter: { category: WATER_CAT, mask: 0x0001 | 0x0080 | WATER_CAT },
           });
           Body.setVelocity(b, { x: side * (0.9 + Math.random() * 0.8), y: -0.4 });
           Composite.add(engine.world, b); water.push({ b, t: 0 });
