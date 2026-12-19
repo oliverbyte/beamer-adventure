@@ -1262,8 +1262,7 @@ function drawLevelTitle() {
     drawFireworks(); drawConfetti(null, true);
     ctx.save(); ctx.fillStyle = "#fff"; ctx.shadowColor = "#fff"; ctx.shadowBlur = 30; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.globalAlpha = Math.min(1, goalT / 60) * (0.8 + 0.2 * Math.sin(goalT * 0.15));
-    ctx.font = "bold 120px sans-serif"; ctx.fillText("ALL LEVELS DONE!", WORLD.w / 2, WORLD.h / 2 - 40);
-    ctx.font = "bold 46px sans-serif"; ctx.fillText("you finished every level", WORLD.w / 2, WORLD.h / 2 + 50);
+    ctx.font = "bold 120px sans-serif"; ctx.fillText("ALL LEVELS DONE!", WORLD.w / 2, WORLD.h / 2);
     ctx.restore();
   }
 }
