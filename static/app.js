@@ -310,7 +310,7 @@ function drawWater() {
 // climbed. The drawn rope is a verlet chain; thin invisible grip bodies (like ladder rails) follow it, so the hands always hold the visible rope.
 function ropeLen(it) {
   let end = WORLD.h - 6;
-  for (let y = it.y + 12; y < WORLD.h - 6; y += 4) if (Query.point(solids, { x: it.x, y }).some(b => b.isStatic && b.label === "solid")) { end = y; break; }
+  for (let y = it.y + 12; y < WORLD.h - 6; y += 4) if (Query.point(solids, { x: it.x, y }).some(b => b.isStatic && b.label === "solid")) { end = y - 10; break; }
   return Math.max(40, end - it.y);
 }
 function buildRope(it) {
@@ -323,6 +323,8 @@ function buildRope(it) {
 function stepRopes() {
   for (const r of ropes) {
     const { pts, seg, it } = r, N = pts.length - 1, t = windNow;
+    const blocked = (x, y) => Query.point(solids, { x, y }).some(b => b.label !== "ladder" && !b.isSensor);   // lines, rectangles, blocks, boats ...: the rope cannot swing through them
+    for (const q of pts) { q.ox = q.x; q.oy = q.y; }
     for (let i = 1; i <= N; i++) {
       const q = pts[i], k = i / N, vx = (q.x - q.px) * 0.985, vy = (q.y - q.py) * 0.985;
       q.px = q.x; q.py = q.y;
@@ -338,6 +340,22 @@ function stepRopes() {
       for (let i = 0; i < N; i++) {
         const a = pts[i], b = pts[i + 1], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, diff = (d - seg) / d;
         if (i === 0) { b.x -= dx * diff; b.y -= dy * diff; } else { a.x += dx * diff * 0.5; a.y += dy * diff * 0.5; b.x -= dx * diff * 0.5; b.y -= dy * diff * 0.5; }
+      }
+    }
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 1; i <= N; i++) {   // a point that ended up inside something goes back (sliding along the surface where possible)
+        const q = pts[i];
+        if (!blocked(q.x, q.y)) continue;
+        if (!blocked(q.ox, q.y)) { q.x = q.ox; q.px = q.x; }
+        else if (!blocked(q.x, q.oy)) { q.y = q.oy; q.py = q.y; }
+        else { q.x = q.ox; q.y = q.oy; q.px = q.x; q.py = q.y; }
+      }
+      for (let i = 0; i < N; i++) {   // a segment that crosses a thin line between two free points: the end points stay where they were
+        const a = pts[i], b = pts[i + 1];
+        if (blocked((a.x + b.x) / 2, (a.y + b.y) / 2) || blocked((a.x * 3 + b.x) / 4, (a.y * 3 + b.y) / 4) || blocked((a.x + b.x * 3) / 4, (a.y + b.y * 3) / 4)) {
+          if (i > 0) { a.x = a.ox; a.y = a.oy; a.px = a.x; a.py = a.y; }
+          b.x = b.ox; b.y = b.oy; b.px = b.x; b.py = b.y;
+        }
       }
     }
     for (let i = 0; i < N; i++) {
