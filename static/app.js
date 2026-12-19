@@ -434,12 +434,13 @@ function stepBoats() {
       Body.applyForce(b, { x: sp.x, y: sp.y }, { x: 0, y: b.mass * 0.0012 * 0.6 });
     }
     const anyTop = Math.min(...topLy);
-    let tipM = 0;   // moment of the hull part that hangs over an edge (no ground / water under it)
+    let tipM = 0, supCnt = 0;   // moment of the hull part that hangs over an edge (no ground / water under it)
     for (let k = 0; k < SEG && bt.wet; k++) {
       const off = (k + 0.5) * segW - g.hw;
       let gap = -1;
       for (let dd = 0; dd <= 34 && gap < 0; dd += 2) if (Query.point(solids, { x: p.x + off * ca - (g.hh + dd) * sa, y: p.y + off * sa + (g.hh + dd) * ca }).some(q => q.isStatic && q.label === "solid")) gap = dd;
       if (gap < 0) { tipM += (k + 0.5) / SEG * 2 - 1; continue; }
+      supCnt++;
       // follow the real water surface under this segment: too high above it = sink, below it = rise (so it never floats higher than the water stands)
       const top = topLy[k] < 1e8 ? topLy[k] : anyTop;   // a segment without a drop of its own uses the water level of the rest (a little water is enough to drive)
       const d = top > 1e8 ? -99 : g.hh - top;   // > 0: the hull bottom is under the surface
@@ -447,7 +448,7 @@ function stepBoats() {
       Body.applyForce(b, { x: p.x + off * ca, y: p.y + off * sa }, { x: 0, y: -wgt / SEG * f });
     }
     let vx = b.velocity.x, vy = b.velocity.y;
-    if (n > 0) { vy = Math.max(vy * 0.9, -1); if (!row) vx *= 0.93; }   // the stream does not carry it away: without rowing it comes to rest
+    if (n > 0 && supCnt > 0) { vy = Math.max(vy * (1 - 0.1 * supCnt / SEG), -1); if (!row) vx *= 0.93; }   // (the damping only acts while something carries it - never in free fall)   // the stream does not carry it away: without rowing it comes to rest
     if (bt.wet && row) { const lim = Math.max(2.8, Math.abs(vx)); vx = Math.max(-lim, Math.min(lim, vx + row * 0.05)); }
     vx = Math.max(-4.5, Math.min(4.5, vx));
     Body.setVelocity(b, { x: vx, y: vy });
