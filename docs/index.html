@@ -56,6 +56,10 @@
   kbd { font:12px ui-monospace,Menlo,monospace; background:rgba(255,255,255,.1); padding:2px 7px; border-radius:6px; border:1px solid var(--line); color:#fff; }
   pre { background:#0d1017; border:1px solid var(--line); border-radius:16px; padding:20px 22px; overflow:auto; font:14px/1.7 ui-monospace,Menlo,monospace; color:#cdd6f4; }
   pre .c { color:#6c7693; } pre .g { color:var(--acc); }
+  .video { display:grid; place-items:center; }
+  .phone { width:min(100%,400px); border-radius:30px; padding:10px; background:linear-gradient(160deg,rgba(255,255,255,.16),rgba(255,255,255,.03)); box-shadow:0 40px 120px -30px rgba(138,167,255,.3), 0 0 0 1px var(--line); }
+  .phone iframe { display:block; width:100%; height:560px; border:0; border-radius:22px; background:#000; }
+  .video .note { margin-top:14px; font-size:14px; color:var(--mut); } .video .note a { color:var(--acc); }
   footer { padding:70px 0 50px; text-align:center; color:var(--mut); font-size:14px; }
   footer a { color:var(--txt); }
   .reveal { opacity:0; transform:translateY(22px); transition:opacity .7s ease, transform .7s ease; } .reveal.in { opacity:1; transform:none; }
@@ -74,7 +78,7 @@
 <div class="wrap">
   <nav>
     <a class="brand" href="#"><svg viewBox="0 0 64 64" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round"><circle cx="32" cy="14" r="8"/><path d="M32 22v20M32 29l-11 9M32 29l11 9M32 42l-9 16M32 42l9 16"/></svg>Beamer Adventure</a>
-    <div class="links"><a href="#features">Features</a><a href="#how">How it works</a><a href="#controls">Controls</a><a href="#run">Run it</a><a href="https://github.com/oliverbyte/beamer-adventure">GitHub</a></div>
+    <div class="links"><a href="#demo">Demo</a><a href="#features">Features</a><a href="#how">How it works</a><a href="#controls">Controls</a><a href="#run">Run it</a><a href="https://github.com/oliverbyte/beamer-adventure">GitHub</a></div>
   </nav>
 
   <header class="hero">
@@ -93,6 +97,15 @@
     </div>
     <div class="shot reveal"><img src="screenshot.png" alt="The demo level: ladder, hot air balloon, rope bridge, marble crate, biplane and building blocks, drawn in white on black"><span class="tag">Everything is drawn in white - the beamer only lights what matters</span></div>
   </header>
+
+  <section id="demo">
+    <h2 class="reveal">See it in action</h2>
+    <p class="sub reveal">The real thing: the stickman projected onto an actual living room.</p>
+    <div class="video reveal">
+      <div class="phone"><iframe src="https://www.instagram.com/p/DhIT0pToNPf/embed" title="Beamer Adventure demo video on Instagram" loading="lazy" allowtransparency="true" allowfullscreen scrolling="no"></iframe></div>
+      <div class="note">Video not loading? <a href="https://www.instagram.com/p/DhIT0pToNPf/">Watch it on Instagram</a></div>
+    </div>
+  </section>
 
   <section id="features">
     <h2 class="reveal">A tiny physical world</h2>
