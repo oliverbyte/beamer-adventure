@@ -425,13 +425,13 @@ function stepBoats() {
     row = Math.max(-1, Math.min(1, Math.abs(row) < 0.15 ? 0 : row));
     if (row) bt.dir = row > 0 ? 1 : -1;
     b.friction = bt.wet ? 0.02 : 0.5; b.frictionStatic = bt.wet ? 0.02 : 0.6;   // on (even a little) water the hull glides over the floor
-    const full = 2.5 * g.s, wgt = b.mass * 0.0012 * (1 + 0.6 * riders.length);   // per segment: a trace of water ~0.9 of its share of the weight, a real water layer more than that
+    const full = 2.5 * g.s, wgt = (b.mass + riders.reduce((m, st) => m + st.body.mass, 0)) * 0.0012;   // the lift carries the hull AND the real weight of everybody aboard (seated or standing) - nothing more   // per segment: a trace of water ~0.9 of its share of the weight, a real water layer more than that
     // On water the hull floats on a thin film just above the ground: a spring/damper per segment keeps ~6 px of clearance (so it glides, never drags,
     // never rises higher). Where a segment hangs over an edge there is no ground / water under it: that end loses its support and the engine tips the boat.
     // the seated riders have no body of their own: their weight pushes down on the hull where they sit, so two people over an edge tip it early
     for (const st of seated) {
       const sp = st.seat.pl.seatPos(st.k);
-      Body.applyForce(b, { x: sp.x, y: sp.y }, { x: 0, y: b.mass * 0.0012 * 0.6 });
+      Body.applyForce(b, { x: sp.x, y: sp.y }, { x: 0, y: st.body.mass * 0.0012 });
     }
     const anyTop = Math.min(...topLy);
     let tipM = 0, supCnt = 0;   // moment of the hull part that hangs over an edge (no ground / water under it)
