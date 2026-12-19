@@ -206,6 +206,7 @@ const Sound = (() => {
                   tone({ f0: 160, f1: 420, dur: 0.22, vol: 0.07 * v, type: "triangle", delay: 0.12 });   // little cartoon boing
                   vocal({ f0: 200, f1: 100, dur: 0.18, vol: 0.08 * v, fm1: 600, fm2: 1000, delay: 0.1 }); },
     gasp: v => burst({ f: 500, f1: 2200, q: 1.5, dur: 0.22, vol: 0.09 * v }),
+    pling: v => { tone({ f0: 1568, dur: 0.16, vol: 0.07 * v, type: "triangle" }); tone({ f0: 2349, dur: 0.28, vol: 0.05 * v, type: "sine", delay: 0.07 }); },   // an item is back
     tick: v => tone({ f0: 900, f1: 650, dur: 0.035, vol: 0.07 * v, type: "triangle" }),
   };
 

@@ -480,6 +480,8 @@ class Stickman {
     this.crouch += ((this.pickT > 0 ? 1 : 0) - this.crouch) * 0.2;
     if (this.crouch < 0.02) this.crouch = 0;
   }
+  // dying / a new level: whatever we carried is gone (the app puts it back where it belongs)
+  loseHeld() { this.horn = false; this.hornT = 0; this.chuteWorn = false; this.chuteOpen = false; }
   // put the carried parachute / trumpet down at our feet (kind = what we are holding)
   dropHeld(kind) {
     if (kind === "horn" ? !this.horn : !this.chuteWorn) return;

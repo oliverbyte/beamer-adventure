@@ -18,17 +18,20 @@ function wire(st) {   // everything a figure needs from the world; the same for 
   };
   st.takeChute = () => {   // RT near a lying parachute: put it on
     const r = st.w(st.loc.ref), S = st.k;
-    const c = chutes.find(c => !c.taken && Math.abs(c.it.x - r.x) < 40 * S && Math.abs(c.it.y - r.y) < 70 * S);
-    if (c) c.taken = true;
+    const c = chutes.find(c => !c.taken && Math.abs(c.x - r.x) < 40 * S && Math.abs(c.y - r.y) < 70 * S);
+    if (c) { c.taken = true; c.takenBy = st; }
     return !!c;
   };
   st.takeHorn = () => {   // RT near a lying trumpet: pick it up (only one player can have it)
     const r = st.w(st.loc.ref), S = st.k;
-    const c = horns.find(c => !c.taken && Math.abs(c.it.x - r.x) < 40 * S && Math.abs(c.it.y - r.y) < 70 * S);
-    if (c) c.taken = true;
+    const c = horns.find(c => !c.taken && Math.abs(c.x - r.x) < 40 * S && Math.abs(c.y - r.y) < 70 * S);
+    if (c) { c.taken = true; c.takenBy = st; }
     return !!c;
   };
-  st.dropItem = (kind, x, y) => (kind === "horn" ? horns : chutes).push({ it: { t: kind === "horn" ? "trumpet" : "parachute", x: Math.round(x), y: Math.round(y) }, taken: false });   // swapped away: lies here for anyone
+  st.dropItem = (kind, x, y) => {   // swapped away: the very same item lies here now, for anyone
+    const c = (kind === "horn" ? horns : chutes).find(c => c.takenBy === st);
+    if (c) { c.taken = false; c.takenBy = null; c.x = Math.round(x); c.y = Math.round(y); }
+  };
   st.onCarryLost = c => {   // the figure respawned while holding a block: if that was out of the picture, the block comes back too
     const d = dyn.find(q => q.body === c);
     if (d && c.label === "block" && (c.position.y > WORLD.h - 10 || c.position.x < 0 || c.position.x > WORLD.w)) relaunchBlock(d);
@@ -135,13 +138,17 @@ function rebuild() {
     } else if (it.t === "balloon") dyn.push(spawnBalloon(it));
     else if (it.t === "crate") buildCrate(it);
     else if (it.t === "hotair") buildHotAir(it);
-    else if (it.t === "parachute") chutes.push({ it, taken: false });
-    else if (it.t === "trumpet") horns.push({ it, taken: false });
+    else if (it.t === "parachute") chutes.push({ it, taken: false, takenBy: null, x: it.x, y: it.y });
+    else if (it.t === "trumpet") horns.push({ it, taken: false, takenBy: null, x: it.x, y: it.y });
     else if (it.t === "plane") buildPlane(it);
     else if (it.t === "cloud") { const r = rng(cloudSeed(it) + 99); clouds.push({ it, x: it.x, sp: 0.06 + r() * 0.3 }); }
     else if (it.t === "bridge") buildBridge(it);
   }
   updateBed();
+  for (const st of players()) {   // a figure that carries an item keeps it (it must not also lie there)
+    if (st.chuteWorn) { const c = chutes.find(c => !c.taken); if (c) { c.taken = true; c.takenBy = st; } }
+    if (st.horn) { const c = horns.find(c => !c.taken); if (c) { c.taken = true; c.takenBy = st; } }
+  }
 }
 const DYN = { category: 0x0008 };   // balls / marbles: collide with everything, including bridge planks
 // hot air balloon: slowly sails across the picture at a random height (new height on every pass).
@@ -906,6 +913,7 @@ function setupPlayers() {
 }
 function startIntro() {
   setupPlayers();
+  players().forEach(st => loseItems(st, false));   // a new level / reload starts with empty hands (the items lie at their places)
   if (!bed) return;   // every page load starts with the figure asleep in bed
   stick.lieDown(bed);
 }
@@ -1107,8 +1115,34 @@ function stepPlanes() {
     p.tilt += ((p.onGround ? 0 : Math.max(-0.5, Math.min(0.5, p.vy * 0.12))) - p.tilt) * 0.1;
   }
 }
-function drawTrumpetItem(x, y) {   // trumpet lying on the ground (x,y = ground point)
-  ctx.save(); ctx.translate(x - 20, y - 9); ctx.strokeStyle = "#fff"; ctx.fillStyle = "#000"; ctx.lineWidth = 3; ctx.lineJoin = ctx.lineCap = "round"; ctx.shadowColor = "rgba(255,255,255,.5)"; ctx.shadowBlur = 8;
+// sparkles where an item comes back
+const sparkles = [];
+function loseItems(st, fx = true) {   // dying / new level: the carried parachute / trumpet is gone and lies at its original spot again (ping + sparkle)
+  const had = st.horn || st.chuteWorn;
+  st.loseHeld();
+  for (const list of [chutes, horns]) for (const c of list) if (c.takenBy === st) {
+    c.taken = false; c.takenBy = null; c.x = c.it.x; c.y = c.it.y;
+    if (fx) sparkles.push({ x: c.x, y: c.y - 12, t: 0 });
+  }
+  if (fx && had) Sound.play("pling");
+}
+function drawSparkles() {
+  ctx.save(); ctx.strokeStyle = "#fff"; ctx.fillStyle = "#fff"; ctx.lineCap = "round"; ctx.shadowColor = "#fff"; ctx.shadowBlur = 10;
+  for (let i = sparkles.length - 1; i >= 0; i--) {
+    const sp = sparkles[i], u = sp.t++ / 70;
+    if (u >= 1) { sparkles.splice(i, 1); continue; }
+    ctx.globalAlpha = 1 - u;
+    for (let k = 0; k < 7; k++) {   // twinkling stars flying outwards
+      const a = k * 0.9 + i, d = 8 + u * 46, x = sp.x + Math.cos(a) * d, y = sp.y + Math.sin(a) * d * 0.8 - u * 14, r = (1 - u) * 5 * (0.6 + 0.4 * Math.sin(sp.t * 0.5 + k));
+      ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x - r, y); ctx.lineTo(x + r, y); ctx.moveTo(x, y - r); ctx.lineTo(x, y + r); ctx.stroke();
+    }
+    const R = 16 * (1 - u * 0.5); ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(sp.x - R, sp.y); ctx.lineTo(sp.x + R, sp.y); ctx.moveTo(sp.x, sp.y - R); ctx.lineTo(sp.x, sp.y + R); ctx.stroke();
+  }
+  ctx.restore();
+}
+function drawTrumpetItem(x, y) {   // trumpet lying on the ground (x,y = ground point); same size as the one in the hand
+  const k = stick.k || 1;
+  ctx.save(); ctx.translate(x - 20 * k, y - 9 * k); ctx.scale(k, k); ctx.strokeStyle = "#fff"; ctx.fillStyle = "#000"; ctx.lineWidth = 3; ctx.lineJoin = ctx.lineCap = "round"; ctx.shadowColor = "rgba(255,255,255,.5)"; ctx.shadowBlur = 8;
   ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(28, 0); ctx.stroke();
   ctx.beginPath(); ctx.ellipse(15, -6, 8, 5, 0, 0, Math.PI * 2); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(28, -2); ctx.lineTo(42, -10); ctx.lineTo(42, 10); ctx.lineTo(28, 2); ctx.closePath(); ctx.fill(); ctx.stroke();
@@ -1222,8 +1256,8 @@ function drawItems() {
     for (const it of level.items) if (it.t === "ladder") drawLadder(it);
     for (const c of clouds) drawCloud(c.x, c.it.y, c.it.s, cloudSeed(c.it));
     for (const h of hotairs) drawHotAir(h.it, h.x, h.y);
-    for (const c of chutes) if (!c.taken) drawChutePack(c.it.x, c.it.y);
-    for (const c of horns) if (!c.taken) drawTrumpetItem(c.it.x, c.it.y);
+    for (const c of chutes) if (!c.taken) drawChutePack(c.x, c.y);
+    for (const c of horns) if (!c.taken) drawTrumpetItem(c.x, c.y);
     for (const it of level.items) if (it.t === "goal") { drawGoal(it.x, it.y, goalT > 0); if (goalT > 0 && !megaParty) drawConfetti(it); }
     for (const c of crates) drawCrate(c.it);
     for (const b of bridges) drawBridge(b.it, b.planks);
@@ -1317,6 +1351,7 @@ function render() {
   } else if (showBg && bgEl) drawCover(bgEl, 0.3);
   if (mode !== "keystone") drawItems();
   if (mode !== "keystone") drawBed(false);
+  if (mode === "play") drawSparkles();
   if (mode !== "edit") { stick.draw(ctx); if (twoP && stick2) stick2.draw(ctx); }   // edit mode: the bed alone marks the start point
   if (mode !== "keystone") drawBed(true);
   if (mode === "play") drawLevelTitle();
@@ -1387,10 +1422,10 @@ function frame(now) {
   if (inp.anyPress) Sound.unlock();   // (a gamepad press only counts as a gesture in some browsers)
   if (inp.p2 && inp.p2.jump) pendingJump2 = true;
   if (inp.p2 && inp.p2.anyPress) Sound.unlock();
-  if (twoP && stick2 && inp.p2 && inp.p2.respawn) { stick2.fellOut = 0; stick2.assist = 0; stick2.respawn(level.spawn); Sound.play("respawn"); }
+  if (twoP && stick2 && inp.p2 && inp.p2.respawn) { stick2.fellOut = 0; stick2.assist = 0; loseItems(stick2); stick2.respawn(level.spawn); Sound.play("respawn"); }
   if (inp.jump) pendingJump = true;   // a frame can run without a physics step (120 Hz displays): don't lose the press
   if (inp.menu) setMode(mode === "edit" ? "play" : "edit");
-  if (inp.respawn) { goalT = 0; megaParty = false; stick.fellOut = 0; stick.assist = 0; stick.respawn(level.spawn); Sound.play("respawn"); }
+  if (inp.respawn) { goalT = 0; megaParty = false; stick.fellOut = 0; stick.assist = 0; loseItems(stick); stick.respawn(level.spawn); Sound.play("respawn"); }
   const nm = id => (id || "").replace(/\(.*?\)/g, "").trim().slice(0, 28) || "controller";
   const n = inp.pads || 0;
   const txt2 = n === 0 ? "no controller - press a button on the Xbox controller"
@@ -1434,6 +1469,7 @@ function frame(now) {
         if (st.fellOut && --st.fellOut === 0) {
           // instead of teleporting to the start, hang from the nearest ledge and climb back up
           const edge = Stickman.nearestEdge(level.shapes, st.fallAt, q => st.solid(q), st.k);
+          loseItems(st);   // dying: the carried items go back to their places
           if (edge) { st.rescueAt(edge); Sound.play("gasp"); }
           else { st.respawn(level.spawn); Sound.play("respawn"); }
         }
