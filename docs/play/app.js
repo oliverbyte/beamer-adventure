@@ -224,6 +224,17 @@ function waveStep(f, s) {
 }
 function fountSurface(f, g, i) { return f.it.y - 40 * g.s - (f.E + f.h[i]); }   // y of column i's water surface
 function stepWater() {
+  for (const st of players()) {   // an open umbrella is a roof for the water: two invisible static slopes that follow it (the drops roll off sideways)
+    if (!st.umbProxy) { st.umbProxy = [0, 1].map(() => Bodies.rectangle(-9999, -9999, 40, 6, { isStatic: true, label: "waterproxy", collisionFilter: { category: 0x0080, mask: WATER_CAT | 0x0100 } })); Composite.add(engine.world, st.umbProxy); }
+    if (st.brolly && st.brollyOpen && !st.seat) {
+      const h = st.frontHand(), S = st.k, W = 31 * S, H = 24 * S, bx = h.x, by = h.y - 36 * S, ang = Math.atan2(H, W), len = Math.hypot(W, H);
+      st.umbProxy.forEach((q, i) => {
+        const sd = i ? 1 : -1;
+        if (!q.umbLen || Math.abs(q.umbLen - len) > 0.5) { Body.scale(q, len / (q.umbLen || 40), 1); q.umbLen = len; }
+        Body.setAngle(q, sd * ang); Body.setPosition(q, { x: bx + sd * W / 2, y: by - H / 2 });
+      });
+    } else st.umbProxy.forEach(q => Body.setPosition(q, { x: -9999, y: -9999 }));
+  }
   if (blockProxies.size) for (const [bl, px] of blockProxies) {   // a block that is gone (erased, removed) takes its water proxy with it
     if (!dyn.some(d => d.body === bl) || !Composite.allBodies(engine.world).includes(bl)) { Composite.remove(engine.world, px); blockProxies.delete(bl); }
   }
