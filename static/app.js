@@ -307,25 +307,24 @@ function stepBoats() {
     for (const w of water) {
       if (w.jet) continue;
       const q = w.b.position;
-      if (Math.abs(q.x - p.x) < g.hw + 12 && q.y > p.y + g.hh - 12 && q.y < p.y + g.hh + 8) { n++; sv += w.b.velocity.x; }
+      if (Math.abs(q.x - p.x) < g.hw + 16 && q.y > p.y + g.hh - 14 && q.y < p.y + g.hh + 12) { n++; sv += w.b.velocity.x; }
     }
     const standing = players().filter(st => st.grounded && !st.seat && Math.abs(st.body.position.x - p.x) < g.hw && st.body.position.y < p.y && st.body.position.y > p.y - 100 * st.k);
     const seated = players().filter(st => st.seat && st.seat.pl.bt === bt), riders = seated.concat(standing);
-    bt.riders = riders; bt.wetT = n >= 3 ? 25 : Math.max(0, (bt.wetT || 0) - 1); bt.wet = bt.wetT > 0;   // (a little hysteresis: no flicker between walking and rowing)
+    bt.riders = riders; bt.wetT = n >= 1 ? 25 : Math.max(0, (bt.wetT || 0) - 1); bt.wet = bt.wetT > 0;   // (a little hysteresis: no flicker between walking and rowing)
     if (Math.abs(b.velocity.x) > 0.02) for (const st of standing) Body.translate(st.body, { x: b.velocity.x, y: 0 });   // the riders travel with the boat (they stand still on it)
     let row = 0; for (const st of seated) row += st.seat.inp && st.seat.inp.move ? st.seat.inp.move.x : 0;   // the seated figures row with the left stick
     row = Math.max(-1, Math.min(1, Math.abs(row) < 0.15 ? 0 : row));
     if (row) bt.dir = row > 0 ? 1 : -1;
-    const wet = Math.min(1, n / 8);
-    Body.applyForce(b, p, { x: 0, y: -b.mass * 0.0012 * (1 + 0.6 * riders.length) * Math.min(1.4, n / 10) });
+    const wet = Math.min(1, n / 4);
+    b.friction = bt.wet ? 0.02 : 0.8; b.frictionStatic = bt.wet ? 0.02 : 1;   // on (even a little) water the hull glides over the floor
+    Body.applyForce(b, p, { x: 0, y: -b.mass * 0.0012 * (1 + 0.6 * riders.length) * (n > 0 ? Math.min(1.4, 0.85 + n / 12) : 0) });   // even a little water takes (nearly) all the weight off the hull: it glides instead of dragging over the floor
     let vx = b.velocity.x, vy = b.velocity.y;
-    if (n > 0) {
-      vy *= 0.95; vx += (sv / n - vx) * 0.009 * wet;
-      if (n >= 3 && row) { const lim = Math.max(2.8, Math.abs(vx)); vx = Math.max(-lim, Math.min(lim, vx + row * 0.05)); }
-      vx = Math.max(-4.5, Math.min(4.5, vx));
-    }
+    if (n > 0) { vy *= 0.95; vx += (sv / n - vx) * 0.009 * wet; }
+    if (bt.wet && row) { const lim = Math.max(2.8, Math.abs(vx)); vx = Math.max(-lim, Math.min(lim, vx + row * 0.05)); }
+    vx = Math.max(-4.5, Math.min(4.5, vx));
     Body.setVelocity(b, { x: vx, y: vy });
-    bt.row += (n >= 3 ? row : 0) * 0.16; bt.phase += (n >= 3 ? Math.abs(row) : 0) * 0.16 + 0.01;
+    bt.row += (bt.wet ? row : 0) * 0.16; bt.phase += (bt.wet ? Math.abs(row) : 0) * 0.16 + 0.01;
     bt.bob = n > 0 ? Math.sin(windNow * 0.05 + p.x * 0.01) * 1.2 : 0;
     if (p.y > WORLD.h + 80 || p.x < -140 || p.x > WORLD.w + 140) {   // out of the picture: back at its place
       Body.setPosition(b, { x: bt.it.x, y: bt.it.y - g.hh }); Body.setVelocity(b, { x: 0, y: 0 });
