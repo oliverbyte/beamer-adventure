@@ -101,3 +101,7 @@ Edit mode: `Cmd+Z` undo, `Cmd+Shift+Z` (or `Cmd+Y`) redo, also as buttons in the
 ## GitHub Pages
 
 `docs/` is the project page (`docs/index.html`) and `docs/play/` the playable demo (a copy of `static/` plus `demo/level.json` as `api/level`). After changing anything in `static/` run `scripts/build-pages.sh` and commit `docs/`. Your own `data/` is never committed (see `.gitignore`).
+
+## License
+
+Copyright (C) 2026 Oliver Byte. Beamer Adventure is free software, licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). The bundled [Matter.js](https://brm.io/matter-js/) (`static/vendor/matter.min.js`) is MIT-licensed.
