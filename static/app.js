@@ -66,6 +66,7 @@ let hotairs = [];             // hot air balloons {it, x, y, vx, dir, parts}
 let planes = [];              // biplanes {it, x, y (wheel line), vx, vy, dir, onGround, s}
 let water = [];               // fountain water: small circles {b, t}
 let fountains = [];
+let ropes = [];               // wind-blown climbing ropes {it, pts, seg, bodies}
 let boats = [];               // row boats {it, body, px, phase, rowT}
 let blockProxies = new Map();   // static stand-ins of the blocks that only water collides with (water can never push a block away)           // {it, t}
 let horns = [];               // trumpets lying around {it, taken}
@@ -82,6 +83,11 @@ let titleXY = (() => { try { const v = JSON.parse(localStorage.getItem("beamer-t
 const saveTitleXY = () => localStorage.setItem("beamer-title-xy", JSON.stringify(titleXY));
 const curLevelNo = () => (window.Levels && window.Levels.info() ? window.Levels.info().idx + 1 : 1);
 function titleBox() { ctx.save(); ctx.font = "bold 140px sans-serif"; const w = ctx.measureText(`LEVEL ${curLevelNo()}`).width; ctx.restore(); return { x: titleXY.x - w / 2, y: titleXY.y, w, h: 150 }; }
+// the small "LEVEL i / n" indicator: movable with the Move tool, like the big title
+let lvlXY = (() => { try { const v = JSON.parse(localStorage.getItem("beamer-lvl-xy")); if (v && isFinite(v.x) && isFinite(v.y)) return v; } catch (e) { /* default */ } return { x: 28, y: 22 }; })();
+const saveLvlXY = () => localStorage.setItem("beamer-lvl-xy", JSON.stringify(lvlXY));
+const lvlText = () => { const info = window.Levels && window.Levels.info(); return info ? `LEVEL ${info.idx + 1} / ${info.n}` : `LEVEL ${curLevelNo()}`; };
+function lvlBox() { ctx.save(); ctx.font = "bold 56px sans-serif"; const w = ctx.measureText(lvlText()).width; ctx.restore(); return { x: lvlXY.x, y: lvlXY.y, w, h: 62 }; }
 let showBg = false;
 let draft = null, hover = null, undo = [], redo = [], drag = null, hoverPick = null;
 try { undo = JSON.parse(localStorage.getItem("beamer-undo") || "[]"); } catch (e) { undo = []; }   // the undo history survives a page reload
@@ -139,7 +145,7 @@ function rebuild() {
   for (const w of water) Composite.remove(engine.world, w.b);
   for (const px of blockProxies.values()) Composite.remove(engine.world, px);
   for (const b of boats) Composite.remove(engine.world, [b.body, b.px]);
-  water = []; fountains = []; boats = []; blockProxies = new Map();
+  water = []; fountains = []; boats = []; ropes = []; blockProxies = new Map();
   // balls and balloons
   for (const d of dyn) { Composite.remove(engine.world, d.body); d.con && Composite.remove(engine.world, d.con); }
   dyn = [];
@@ -158,6 +164,7 @@ function rebuild() {
     else if (it.t === "hotair") buildHotAir(it);
     else if (it.t === "fountain") buildFountain(it);
     else if (it.t === "boat") buildBoat(it);
+    else if (it.t === "rope") buildRope(it);
     else if (it.t === "parachute") chutes.push({ it, taken: false, takenBy: null, x: it.x, y: it.y });
     else if (it.t === "trumpet") horns.push({ it, taken: false, takenBy: null, x: it.x, y: it.y });
     else if (it.t === "plane") buildPlane(it);
@@ -288,6 +295,53 @@ function drawWater() {
     }
     ctx.fill();
   }
+  ctx.restore();
+}
+// Rope: hangs from its anchor all the way down (to the first surface below, else the bottom of the picture), flutters in the wind and can be
+// climbed. The drawn rope is a verlet chain; thin invisible grip bodies (like ladder rails) follow it, so the hands always hold the visible rope.
+function ropeLen(it) {
+  let end = WORLD.h - 6;
+  for (let y = it.y + 12; y < WORLD.h - 6; y += 4) if (Query.point(solids, { x: it.x, y }).some(b => b.isStatic && b.label === "solid")) { end = y; break; }
+  return Math.max(40, end - it.y);
+}
+function buildRope(it) {
+  const len = ropeLen(it), N = Math.max(4, Math.round(len / 24)), seg = len / N, pts = [], bodies = [];
+  for (let i = 0; i <= N; i++) pts.push({ x: it.x, y: it.y + i * seg, px: it.x, py: it.y + i * seg });
+  for (let i = 0; i < N; i++) bodies.push(Bodies.rectangle(it.x, it.y + (i + 0.5) * seg, 9, seg + 6, { isStatic: true, label: "ladder", collisionFilter: { mask: 0 } }));
+  Composite.add(engine.world, bodies); solids.push(...bodies);
+  ropes.push({ it, pts, seg, bodies, len });
+}
+function stepRopes() {
+  for (const r of ropes) {
+    const { pts, seg, it } = r, N = pts.length - 1, t = windNow;
+    for (let i = 1; i <= N; i++) {
+      const q = pts[i], k = i / N, vx = (q.x - q.px) * 0.985, vy = (q.y - q.py) * 0.985;
+      q.px = q.x; q.py = q.y;
+      const gust = Math.sin(t * 0.021 + it.x * 0.013) * 0.5 + Math.sin(t * 0.0067 + 1.3) * 0.35 + Math.sin(t * 0.05 + i * 0.4) * 0.12;
+      q.x += vx + gust * 0.045 * (0.3 + k); q.y += vy + 0.6;
+    }
+    for (const st of players()) {   // a hanging figure drags the rope along a little
+      const hp = st.hands && st.hands.find(h => h.pin && h.pin.label === "ladder" && r.bodies.includes(h.pin));
+      if (hp) { const i = Math.max(1, Math.min(N, r.bodies.indexOf(hp.pin) + 1)); pts[i].x += (st.body.position.x - pts[i].x) * 0.15; }
+    }
+    for (let it2 = 0; it2 < 8; it2++) {
+      pts[0].x = it.x; pts[0].y = it.y;
+      for (let i = 0; i < N; i++) {
+        const a = pts[i], b = pts[i + 1], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, diff = (d - seg) / d;
+        if (i === 0) { b.x -= dx * diff; b.y -= dy * diff; } else { a.x += dx * diff * 0.5; a.y += dy * diff * 0.5; b.x -= dx * diff * 0.5; b.y -= dy * diff * 0.5; }
+      }
+    }
+    for (let i = 0; i < N; i++) {
+      const a = pts[i], b = pts[i + 1], bd = r.bodies[i];
+      Body.setPosition(bd, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }); Body.setAngle(bd, Math.atan2(b.y - a.y, b.x - a.x) - Math.PI / 2);
+    }
+  }
+}
+function drawRopeLine(pts) {
+  ctx.save(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 3.5; ctx.lineCap = ctx.lineJoin = "round"; ctx.shadowColor = "rgba(255,255,255,.5)"; ctx.shadowBlur = 8;
+  ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y); ctx.stroke();
+  ctx.beginPath(); ctx.arc(pts[0].x, pts[0].y - 3, 5, 0, 7); ctx.fillStyle = "#000"; ctx.stroke(); ctx.fill();   // the anchor ring
+  const e = pts[pts.length - 1]; ctx.beginPath(); ctx.arc(e.x, e.y + 3, 4, 0, 7); ctx.fill(); ctx.stroke();      // a knot at the end
   ctx.restore();
 }
 // Row boat: a floating hull (dynamic body, the figures stand on it like on a block). Water drops under / beside it lift it (buoyancy),
@@ -571,6 +625,7 @@ function stepItems() {
   windNow++;
   stepWater();
   stepBoats();
+  stepRopes();
   for (const st of players()) if (st.grounded && bridges.length && Math.abs(st.body.velocity.x) > 1 && windNow % 26 === 0 && bridges.some(br => br.planks.some(p => Math.abs(p.position.x - st.body.position.x) < 30 && Math.abs(p.position.y - st.body.position.y) < 90))) Sound.play("creak", 1);   // rope bridge creaks under foot
   for (const h of hotairs) moveHotAir(h);
   stepPlanes();
@@ -883,6 +938,7 @@ addEventListener("keydown", e => {
     else if (e.code === "Digit1") setTool("trumpet");
     else if (e.code === "Digit2") setTool("fountain");
     else if (e.code === "Digit3") setTool("boat");
+    else if (e.code === "Digit4") setTool("rope");
     else if (e.code === "KeyE") setTool("goal");
     else if (e.code === "KeyT") setTool("block");
     else if (e.code === "KeyI") setTool("plane");
@@ -907,6 +963,7 @@ function itemHit(p) {
   for (let i = level.items.length - 1; i >= 0; i--) {
     const it = level.items[i];
     if (it.t === "hotair" ? (() => { const g = hotGeo(it, it.x, it.y); return Math.hypot(p.x - g.C.x, p.y - g.C.y) < g.R || (Math.abs(p.x - it.x) < g.hw && p.y > it.y - g.wall && p.y < it.y + 6); })()
+      : it.t === "rope" ? Math.abs(p.x - it.x) < 14 && p.y > it.y - 12 && p.y < it.y + 140
       : it.t === "boat" ? (() => { const g = boatGeo(it); return Math.abs(p.x - it.x) < g.hw + 6 && p.y > it.y - 3 * g.hh - 10 && p.y < it.y + 8; })()
       : it.t === "fountain" ? (() => { const g = fountGeo(it); return Math.abs(p.x - it.x) < g.W + 8 && p.y > it.y - g.tip - 4 && p.y < it.y + 6; })()
       : it.t === "parachute" ? Math.hypot(p.x - it.x, p.y - it.y + 10) < 24
@@ -933,7 +990,7 @@ function itemHandles(it) {
   if (it.t === "boat") { const g = boatGeo(it); return [{ n: "s", x: it.x + g.hw + 6 * g.s, y: it.y - g.hh }]; }
   if (it.t === "fountain") { const g = fountGeo(it); return [{ n: "s", x: it.x + g.W + 3 * g.s, y: it.y - g.rim }]; }
   if (it.t === "cloud") return [{ n: "s", x: it.x + 1.6 * it.s, y: it.y + 0.3 * it.s }];
-  if (it.t === "parachute" || it.t === "trumpet" || it.t === "goal") return [];
+  if (it.t === "parachute" || it.t === "trumpet" || it.t === "goal" || it.t === "rope") return [];
   if (it.t === "crate" || it.t === "mask") return [{ n: "br", x: it.x + it.w, y: it.y + it.h }];
   if (it.t === "bridge") return [{ n: "a", x: it.x1, y: it.y1 }, { n: "b", x: it.x2, y: it.y2 }];
   if (it.t === "plane") return [{ n: "s", x: it.x + 62 * (it.s || 1) * (it.dir || 1), y: it.y }];
@@ -969,12 +1026,15 @@ function pick(p) {
   }
   const i = hit(p);
   if (i >= 0) return { i, kind: "all" };
+  const lb = lvlBox();
+  if (p.x >= lb.x && p.x <= lb.x + lb.w && p.y >= lb.y && p.y <= lb.y + lb.h) return { kind: "lvl" };   // the small level indicator
   const tb = titleBox();
   return p.x >= tb.x && p.x <= tb.x + tb.w && p.y >= tb.y && p.y <= tb.y + tb.h ? { kind: "title" } : null;   // the big level title (global)
 }
 function startDrag(p) {
   const pk = pick(p);
   if (!pk) return;
+  if (pk.kind === "lvl") { drag = { ...pk, p0: p, o: { ...lvlXY } }; canvas.style.cursor = "grabbing"; return; }
   if (pk.kind === "title") { drag = { ...pk, p0: p, o: { ...titleXY } }; canvas.style.cursor = "grabbing"; return; }
   pushUndo();
   if (pk.kind === "spawn") { drag = { ...pk, p0: p, o: { ...level.spawn }, b0: { ...(bed || level.spawn) } }; canvas.style.cursor = "grabbing"; return; }
@@ -989,6 +1049,12 @@ function doDrag(p) {
   if (drag.kind === "spawn") {   // like the goal flag: moves with the mouse by the same offset; settles on the floor on release
     const dx = Math.round(p.x - drag.p0.x), dy = Math.round(p.y - drag.p0.y);
     level.spawn = { x: drag.o.x + dx, y: drag.o.y + dy, bed: true }; bed = { x: drag.b0.x + dx, y: drag.b0.y + dy };
+    return;
+  }
+  if (drag.kind === "lvl") {
+    const lb = lvlBox();
+    lvlXY = { x: Math.round(Math.max(0, Math.min(WORLD.w - lb.w, drag.o.x + p.x - drag.p0.x))), y: Math.round(Math.max(0, Math.min(WORLD.h - lb.h, drag.o.y + p.y - drag.p0.y))) };
+    saveLvlXY();
     return;
   }
   if (drag.kind === "title") {
@@ -1049,7 +1115,7 @@ canvas.addEventListener("mousedown", e => {
   const p = toWorld(e);
   if (e.button === 2 || tool === "erase") return erase(p);
   if (e.button !== 0) return;
-  if (["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "fountain", "boat", "parachute", "trumpet", "goal", "mask", "block", "plane"].includes(tool)) draft = { t: tool, x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+  if (["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "fountain", "boat", "rope", "parachute", "trumpet", "goal", "mask", "block", "plane"].includes(tool)) draft = { t: tool, x0: p.x, y0: p.y, x1: p.x, y1: p.y };
   else if (tool === "rect") draft = { t: "rect", x0: p.x, y0: p.y, x1: p.x, y1: p.y };
   else if (tool === "line") {
     if (!draft) draft = { t: "line", pts: [], cur: p };
@@ -1080,9 +1146,10 @@ addEventListener("mousemove", e => {
 const mm = {};
 addEventListener("mouseup", () => {
   if (drag) { const wasSpawn = drag.kind === "spawn"; drag = null; canvas.style.cursor = "grab"; rebuild(); if (wasSpawn) moveStart(); save(); }
-  if (mode === "edit" && draft && ["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "fountain", "boat", "parachute", "trumpet", "goal", "mask", "block", "plane"].includes(draft.t)) {
+  if (mode === "edit" && draft && ["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "fountain", "boat", "rope", "parachute", "trumpet", "goal", "mask", "block", "plane"].includes(draft.t)) {
     const d = draft, dx = d.x1 - d.x0, dy = d.y1 - d.y0; draft = null;
-    if (d.t === "boat") commitItem({ t: "boat", x: Math.round(d.x0), y: Math.round(d.y0), s: Math.max(0.5, Math.min(2.5, Math.round(Math.hypot(dx, dy) / 62 * 20) / 20 || 1)) });
+    if (d.t === "rope") commitItem({ t: "rope", x: Math.round(d.x0), y: Math.round(d.y0) });
+    else if (d.t === "boat") commitItem({ t: "boat", x: Math.round(d.x0), y: Math.round(d.y0), s: Math.max(0.5, Math.min(2.5, Math.round(Math.hypot(dx, dy) / 62 * 20) / 20 || 1)) });
     else if (d.t === "fountain") commitItem({ t: "fountain", x: Math.round(d.x0), y: Math.round(d.y0), s: Math.max(0.4, Math.min(2.5, Math.round(Math.hypot(dx, dy) / 48 * 20) / 20 || 1)) });
     else if (d.t === "hotair") commitItem({ t: "hotair", x: Math.round(d.x0), y: Math.round(d.y0), s: Math.max(0.4, Math.min(2.5, Math.round(Math.hypot(dx, dy) / 52 * 20) / 20 || 1)) });
     else if (d.t === "cloud") commitItem({ t: "cloud", seed: d.seed || Math.floor(Math.random() * 1e6), x: Math.round(d.x0), y: Math.round(d.y0), s: Math.max(20, Math.min(160, Math.round(Math.hypot(dx, dy)) || 60)) });
@@ -1503,6 +1570,7 @@ function drawItems() {
     for (const it of level.items) if (it.t === "ladder") drawLadder(it);
     for (const c of clouds) drawCloud(c.x, c.it.y, c.it.s, cloudSeed(c.it));
     for (const it of level.items) if (it.t === "fountain") drawFountain(it);
+    for (const r of ropes) drawRopeLine(r.pts);
     for (const bt of boats) drawBoat(bt.it, bt.body.position.x, bt.body.position.y + boatGeo(bt.it).hh, bt.row, bt.bob, bt.body.angle);
     drawWater();
     for (const h of hotairs) drawHotAir(h.it, h.x, h.y);
@@ -1524,6 +1592,7 @@ function drawItems() {
     else if (it.t === "hotair") drawHotAir(it, it.x, it.y);
     else if (it.t === "fountain") drawFountain(it);
     else if (it.t === "boat") drawBoat(it, it.x, it.y, 0, 0);
+    else if (it.t === "rope") drawRopeLine([{ x: it.x, y: it.y }, { x: it.x, y: Math.min(WORLD.h - 6, it.y + ropeLen(it)) }]);
     else if (it.t === "parachute") drawChutePack(it.x, it.y);
     else if (it.t === "trumpet") drawTrumpetItem(it.x, it.y);
     else if (it.t === "goal") drawGoal(it.x, it.y, false);
@@ -1535,7 +1604,7 @@ function drawItems() {
     else if (it.t === "bridge") drawBridge(it, null);
     else drawBalloon(it.x, it.y, { x: it.x, y: it.y - it.len }, true, it.r || 24);
   }
-  if (mode === "edit" && draft && draft.x0 !== undefined && ["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "fountain", "boat", "parachute", "trumpet", "goal", "mask", "block", "plane"].includes(draft.t)) {
+  if (mode === "edit" && draft && draft.x0 !== undefined && ["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "fountain", "boat", "rope", "parachute", "trumpet", "goal", "mask", "block", "plane"].includes(draft.t)) {
     ctx.globalAlpha = 0.6;
     const dx = draft.x1 - draft.x0, dy = draft.y1 - draft.y0;
     if (draft.t === "ladder") { const h = Math.max(90, Math.abs(dy)); drawLadder({ x: draft.x0 - 23, y: dy < 0 ? draft.y0 - h : draft.y0, w: 46, h }); }
@@ -1546,6 +1615,7 @@ function drawItems() {
     else if (draft.t === "block") drawBlock(draft.x0, draft.y0, Math.max(12, Math.min(60, Math.hypot(dx, dy) / 2 || 18)), 0);
     else if (draft.t === "mask") drawMaskZone(Math.min(draft.x0, draft.x1), Math.min(draft.y0, draft.y1), Math.abs(dx), Math.abs(dy));
     else if (draft.t === "hotair") drawHotAir({ s: Math.max(0.4, Math.min(2.5, Math.hypot(dx, dy) / 52 || 1)) }, draft.x0, draft.y0);
+    else if (draft.t === "rope") drawRopeLine([{ x: draft.x0, y: draft.y0 }, { x: draft.x0, y: WORLD.h - 6 }]);
     else if (draft.t === "boat") drawBoat({ s: Math.max(0.5, Math.min(2.5, Math.hypot(dx, dy) / 62 || 1)) }, draft.x0, draft.y0, 0, 0);
     else if (draft.t === "fountain") drawFountain({ x: draft.x0, y: draft.y0, s: Math.max(0.4, Math.min(2.5, Math.hypot(dx, dy) / 48 || 1)) });
     else if (draft.t === "cloud") drawCloud(draft.x0, draft.y0, Math.max(20, Math.min(160, Math.hypot(dx, dy) || 60)), draft.seed = draft.seed || Math.floor(Math.random() * 1e6));
@@ -1585,6 +1655,8 @@ function render() {
       { const tb = titleBox(), on = hl && hl.kind === "title"; ctx.save(); ctx.setLineDash([10, 8]); ctx.strokeStyle = on ? "#fd5" : "rgba(255,221,85,.55)"; ctx.lineWidth = on ? 3 : 2; ctx.strokeRect(tb.x, tb.y, tb.w, tb.h);
         ctx.fillStyle = "rgba(255,255,255,.3)"; ctx.font = "bold 140px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillText(`LEVEL ${curLevelNo()}`, titleXY.x, titleXY.y);
         ctx.font = "16px sans-serif"; ctx.fillStyle = "#fd5"; ctx.fillText("level title - drag", titleXY.x, tb.y + tb.h + 4); ctx.restore(); }
+      { const lb = lvlBox(), on = hl && hl.kind === "lvl"; ctx.save(); ctx.setLineDash([8, 6]); ctx.strokeStyle = on ? "#fd5" : "rgba(255,221,85,.55)"; ctx.lineWidth = on ? 3 : 2; ctx.strokeRect(lb.x, lb.y, lb.w, lb.h);
+        ctx.fillStyle = "rgba(255,255,255,.3)"; ctx.font = "bold 56px sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillText(lvlText(), lb.x, lb.y); ctx.restore(); }
       if (hl && hl.kind === "all") drawShape(level.shapes[hl.i], "#fd5", "rgba(255,220,80,.3)");
       ctx.fillStyle = "#fff";
       for (const s of level.shapes) for (const [x, y] of s.t === "rect" ? rectCorners(s) : s.pts) {
@@ -1654,7 +1726,7 @@ function drawLevelTitle() {
   const info = window.Levels && window.Levels.info();
   ctx.save(); ctx.fillStyle = "#fff"; ctx.shadowBlur = 0; ctx.textBaseline = "top";
   if (info) {
-    ctx.globalAlpha = 1; ctx.font = "bold 56px sans-serif"; ctx.fillText(`LEVEL ${info.idx + 1} / ${info.n}`, 28, 22);
+    ctx.globalAlpha = 1; ctx.font = "bold 56px sans-serif"; ctx.textAlign = "left"; ctx.fillText(`LEVEL ${info.idx + 1} / ${info.n}`, lvlXY.x, lvlXY.y);
     if (nextUI.banner > 0) drawBanner(info.idx + 1, Math.min(1, nextUI.banner / 40, (220 - nextUI.banner) / 30));
   }
   if (nextUI.banner > 0) nextUI.banner--;
