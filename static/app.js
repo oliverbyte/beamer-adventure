@@ -1349,7 +1349,7 @@ function drawLevelTitle() {
   if (winner && goalT > 0) {   // 2 player game: who reached the flag first, as a subtitle under the level title
     const a = Math.min(1, goalT / 30);
     if (info) drawBanner(info.idx + 1, a);
-    ctx.globalAlpha = a; ctx.textAlign = "center"; ctx.font = "bold 64px sans-serif"; ctx.fillText(`PLAYER ${winner} WINS`, titleXY.x, titleXY.y + 160);
+    ctx.globalAlpha = a; ctx.textAlign = "center"; ctx.font = "bold 28px sans-serif"; ctx.fillText(`PLAYER ${winner} WINS`, titleXY.x, titleXY.y + 158);
   }
   ctx.restore();
   if (megaParty && goalT > 0) {
