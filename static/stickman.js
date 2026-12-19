@@ -304,12 +304,13 @@ class Stickman {
     return this.floor({ x: q.x, y: q.y + 4 * S }) && !this.floor({ x: q.x, y: q.y - 5 * S });
   }
   // Monkey bars: move the rear hand forward along the surface (ahead in direction d = +1/-1)
-  traverseStep(i, d) {
+  traverseStep(i, d, fast = false) {
     const h = this.hands[i], sh = this.sh(i), S = this.k;
+    const RE = this.REACH * (fast ? 1.3 : 1), ahead = (fast ? 3 : 5) * S;   // fast: reaches further per grip
     const dirs = [[d * 0.25, -1], [d * 0.6, -0.8], [d * 0.9, -0.45], [d, -0.1], [d * 0.9, 0.3]];
     let best = null;
     for (const [dx, dy] of dirs) {
-      for (const r of [this.REACH + 4 * S, this.REACH - 2 * S, 24 * S, 14 * S]) {
+      for (const r of [RE + 4 * S, RE - 2 * S, this.REACH - 2 * S, 24 * S, 14 * S]) {
         const p0 = { x: sh.x + dx * r, y: sh.y + dy * r };
         if (!this.solid(p0)) continue;
         const toSh = Vector.normalise(Vector.sub(sh, p0));
@@ -317,7 +318,7 @@ class Stickman {
         for (let n = 0; n < 60 && this.solid(q); n++) { q.x += toSh.x; q.y += toSh.y; }
         if (this.solid(q)) continue;
         const dist = Vector.magnitude(Vector.sub(q, sh));
-        if (dist > this.REACH + 6 * S || d * q.x < d * h.pin.x + 5 * S || this.throughSolid(sh, q)) continue;
+        if (dist > RE + 6 * S || d * q.x < d * h.pin.x + ahead || this.throughSolid(sh, q)) continue;
         if (!best || d * q.x > d * best.q.x) best = { q, dist };
       }
     }
@@ -654,7 +655,7 @@ class Stickman {
     } else if (pins) {
       // Hanging: free pendulum, lightly damped; stick swings, up/down = reel in / let out
       Body.setAngularVelocity(b, b.angularVelocity * 0.96 - wrap(b.angle) * 0.006);
-      if (!wallHang) Body.applyForce(b, b.position, { x: mv.x * 0.00018 * b.mass, y: 0 });
+      if (!wallHang) Body.applyForce(b, b.position, { x: mv.x * 0.00018 * (inp.run ? 1.8 : 1) * b.mass, y: 0 });   // (faster: the body keeps up with the hands)
       const sp = Math.hypot(b.velocity.x, b.velocity.y);
       if (--this.swingT <= 0 && sp > 2.5) { this.snd("swing", clamp(sp / 7, 0.3, 1)); this.swingT = 22; }
     } else {
@@ -675,7 +676,8 @@ class Stickman {
     } else if (pins === 2 && this.hanging && Math.abs(mv.x) > 0.4 && (mv.y > -0.4 || pinned.some(h => this.isCeiling(h.pin))) && this.climbCd === 0) {
       // hanging with both hands + stick sideways = brachiate hand over hand (monkey bars)
       const d = Math.sign(mv.x), rear = this.hands[0].pin.x * d < this.hands[1].pin.x * d ? 0 : 1;
-      if (this.traverseStep(rear, d)) { this.climbCd = inp.run ? 4 : 8;   // left stick pressed = faster hand over hand
+      const fast = !!inp.run;   // left stick pressed = faster hand over hand: shorter pause, longer reach, hands may swap if one cannot move on
+      if (this.traverseStep(rear, d, fast) || (fast && this.traverseStep(1 - rear, d, fast))) { this.climbCd = fast ? 4 : 8;
         this.climbTgt = (this.climbTgt || 0) + Math.PI * 0.6; }
     }
 
