@@ -131,7 +131,8 @@ class Stickman {
       parts: [torso, head], friction: 0, frictionStatic: 0, frictionAir: 0.012,
       restitution: 0, label: "stick",
     });
-    body.parts.forEach(p => (p.collisionFilter.category = 0x0002));   // own category: marbles can be set to ignore the torso (see app.js)
+    body.parts.forEach(p => { p.collisionFilter.category = 0x0002; if (this.group) p.collisionFilter.group = this.group; });   // (2 players: a shared negative group = they pass through each other)
+    this.hairPts = null; this.lastFree = null;   // (a stale last-free spot made fixPenetration drag the figure "back" after a respawn / waking up)   // own category: marbles can be set to ignore the torso (see app.js)
     Composite.add(this.engine.world, body);
     this.body = body;
     const L = p => Vector.rotate(Vector.sub(p, body.position), -body.angle);
@@ -799,7 +800,42 @@ class Stickman {
     const u = (this.pull.t / (2 * Math.PI) + i * 0.5) % 1, S = this.k;
     return (u < 0.6 ? 16 - 32 * u / 0.6 : -16 + 32 * (u - 0.6) / 0.4) * S;
   }
+  // Long fine hair (player 2): thin Verlet strands hanging from the head
+  stepHair() {
+    const S = this.k, head = this.w(this.loc.head), N = 9, M = 9, L = 5 * S;
+    const roots = [];
+    for (let k = 0; k < N; k++) {
+      const a = -Math.PI / 2 + (k - (N - 1) / 2) * 0.42 + this.body.angle;   // spread over the top / back of the head
+      roots.push({ x: head.x + Math.cos(a) * 9 * S, y: head.y + Math.sin(a) * 9 * S });
+    }
+    if (!this.hairPts || Math.hypot(this.hairPts[0][0].x - roots[0].x, this.hairPts[0][0].y - roots[0].y) > 60 * S) {
+      this.hairPts = roots.map(r => Array.from({ length: M }, (_, j) => ({ x: r.x, y: r.y + j * L, px: r.x, py: r.y + j * L })));
+    }
+    this.hairPts.forEach((st, k) => {
+      st[0].x = st[0].px = roots[k].x; st[0].y = st[0].py = roots[k].y;
+      for (let j = 1; j < M; j++) {
+        const p = st[j], vx = (p.x - p.px) * 0.96, vy = (p.y - p.py) * 0.96;
+        p.px = p.x; p.py = p.y; p.x += vx; p.y += vy + 0.4 * S;
+      }
+      for (let it = 0; it < 4; it++) for (let j = 1; j < M; j++) {
+        const a = st[j - 1], p = st[j], dx = p.x - a.x, dy = p.y - a.y, d = Math.hypot(dx, dy) || 1;
+        const e = (d - L) / d;
+        if (j === 1) { p.x -= dx * e; p.y -= dy * e; } else { a.x += dx * e * 0.5; a.y += dy * e * 0.5; p.x -= dx * e * 0.5; p.y -= dy * e * 0.5; }
+      }
+    });
+  }
+  drawHair(ctx) {
+    if (!this.hairPts) return;
+    ctx.save(); ctx.lineWidth = 1.3 * Math.pow(this.k, 0.7); ctx.shadowBlur = 3;
+    for (const st of this.hairPts) {
+      ctx.beginPath(); ctx.moveTo(st[0].x, st[0].y);
+      for (let j = 1; j < st.length; j++) ctx.lineTo(st[j].x, st[j].y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
   limbs(inp0) {
+    if (this.hair) this.stepHair();
     const inp = this.locked() ? Stickman.neutral(inp0) : inp0;
     const b = this.body, S = this.k;
     if (this.wallHang && !this.grounded) Body.setAngle(b, wrap(b.angle) * 0.5);   // constraints must not tilt the body while climbing a wall
@@ -961,6 +997,7 @@ class Stickman {
       }
       ctx.restore();
     }
+    if (this.hair) this.drawHair(ctx);   // long fine hair (behind the head)
     // head
     const en = this.emote ? this.emote.name : "";
     ctx.translate(head.x, head.y); ctx.rotate(b.angle + (en === "look" ? this.look * 0.05 : 0)); ctx.scale(S, S);

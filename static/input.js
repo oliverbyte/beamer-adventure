@@ -11,7 +11,7 @@ const Input = (() => {
   const keys = new Set();
   const edge = { jump: false, respawn: false, menu: false };
   const mouse = { x: 0, y: 0, l: false, r: false, moved: 0 }; // x,y in world coordinates (set by app.js)
-  let padPrev = [];
+  let padPrev = [], padPrev2 = [];
   let padName = null;
 
   addEventListener("keydown", e => {
@@ -58,7 +58,8 @@ const Input = (() => {
 
     // Controller
     const pads = (navigator.getGamepads && navigator.getGamepads()) || [];
-    const gp = [...pads].find(p => p && p.connected);
+    const conn = [...pads].filter(p => p && p.connected);
+    const gp = conn[0];
     if (gp) {
       s.usingPad = true;
       s.padName = gp.id;
@@ -77,6 +78,20 @@ const Input = (() => {
       if (pressed(9)) s.menu = true;
       padPrev = gp.buttons.map((_, i) => b(i));
     }
+    // second controller = player 2 (2 player game); the keyboard / mouse always belong to player 1
+    const gp2 = conn[1];
+    if (gp2) {
+      const b = i => (gp2.buttons[i] ? gp2.buttons[i].value > 0.4 || gp2.buttons[i].pressed : false);
+      const l = dz(gp2.axes[0], gp2.axes[1]), r = dz(gp2.axes[2], gp2.axes[3], 0.25);
+      s.p2 = {
+        move: { x: l.x, y: l.y }, aim: r.m ? r : { x: 0, y: 0, m: 0 }, hasAim: !!r.m, grabL: false, grabR: false,
+        run: b(10), jump: b(0) && !padPrev2[0], respawn: b(3) && !padPrev2[3], pick: b(7),
+        usingPad: true, padName: gp2.id, padActive: gp2.buttons.some(x => x.pressed) || l.m > 0 || r.m > 0, keyActive: false,
+        anyPress: gp2.buttons.some(x => x.pressed),
+      };
+      padPrev2 = gp2.buttons.map((_, i) => b(i));
+    } else padPrev2 = [];
+    s.pads = conn.length;
     return s;
   }
 

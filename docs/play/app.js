@@ -9,6 +9,7 @@ const hud = $("hud"), panel = $("panel"), kslayer = $("kslayer");
 
 const engine = Engine.create({ gravity: { x: 0, y: 1.2 }, positionIterations: 8, velocityIterations: 6 });
 const stick = new Stickman(engine);
+let stick2 = null, twoP = false, winner = 0;   // optional 2 player race: a second controller = a second figure (long hair), decided at every level start
 stick.nearPlane = () => {   // RT next to a parked biplane: climb in
   const r = stick.w(stick.loc.ref), S = stick.k;
   return planes.find(p => p.onGround && Math.abs(p.x - r.x) < 70 * p.s && Math.abs(p.y - r.y - stick.STAND) < 30 * S) || null;
@@ -103,7 +104,7 @@ function rebuild() {
     for (let y = it.y + 10; y < it.y + it.h; y += 26) solids.push(Bodies.rectangle(it.x + it.w / 2, y, it.w, 6, lopt));
   }
   Composite.add(engine.world, solids);
-  stick.solids = solids;
+  stick.solids = solids; if (stick2) stick2.solids = solids;
   // balls and balloons
   for (const d of dyn) { Composite.remove(engine.world, d.body); d.con && Composite.remove(engine.world, d.con); }
   dyn = [];
@@ -379,7 +380,7 @@ function commit(shape) { if (drawVis) shape.vis = true; Sound.play("tick"); push
 function commitItem(it) { Sound.play("tick"); pushUndo(); level.items.push(it); rebuild(); save(); }
 
 function applyScale(v, persist = true) {
-  level.scale = v; stick.k = v;
+  level.scale = v; stick.k = v; if (stick2) stick2.k = v;
   $("scale").value = v; $("scaleval").textContent = v.toFixed(2).replace(/0$/, "") + "x";
   stick.respawn(level.spawn);
   if (persist) save();
@@ -506,7 +507,7 @@ addEventListener("resize", layout);
 
 // ---------------------------------------------------------------- Modes
 const HELP = {
-  play: "Left stick: walk (press it: run) / swing · Right stick: reach hands\nA: jump · RT = action: hold to grab a line / ladder / balloon string (in the air or hanging, release to let go) · tap: crouch + pick up a marble, tap again: drop it · tap at the bed: lie down · tap near a parachute: put it on, tap in mid-air: open / close it · Y: back to start · reach the finish flag (bottom right): cheering, then the next saved level starts in the bed · Start button: edit mode\n(Keyboard: WASD, Space, C = action like RT, hold a mouse button = grab) · R: reload page",
+  play: "Left stick: walk (press it: run) / swing · Right stick: reach hands\nA: jump · RT = action: hold to grab a line / ladder / balloon string (in the air or hanging, release to let go) · tap: crouch + pick up a marble, tap again: drop it · tap at the bed: lie down · tap near a parachute: put it on, tap in mid-air: open / close it · Y: back to start · 2 controllers = 2 player race (player 2 has long hair; first at the flag wins the level) · reach the finish flag (bottom right): cheering, then the next saved level starts in the bed · Start button: edit mode\n(Keyboard: WASD, Space, C = action like RT, hold a mouse button = grab) · R: reload page",
   edit: "Draw the surfaces the figure may walk on and climb.\nRight click = erase · Cmd+Z = undo, Cmd+Shift+Z = redo · B = show the background picture (edit mode stays black) · Tab/Start = back to play · K = calibrate projector · Shift+R = reload page",
   keystone: "Drag the four corners until the image fits the wall.\nK = done",
 };
@@ -851,7 +852,27 @@ function moveStart() {
   stick.respawn(level.spawn);
   if (bed) stick.lieDown(bed);
 }
+const padsConnected = () => [...((navigator.getGamepads && navigator.getGamepads()) || [])].filter(p => p && p.connected).length;
+// every level start: two controllers = 2 players (player 2 stands next to the bed), otherwise back to 1 player
+function setupPlayers() {
+  const want = padsConnected() >= 2;
+  winner = 0;
+  if (!want) {
+    if (stick2) { Composite.remove(engine.world, stick2.body); stick2 = null; }
+    stick.group = 0; twoP = false;
+    return;
+  }
+  stick.group = -1;
+  if (!stick2) {
+    stick2 = new Stickman(engine); stick2.hair = true; stick2.group = -1;
+    stick2.onSound = (n, v) => (n.startsWith("scream") ? Sound.scream(n, v) : Sound.play(n, v * 0.8));
+  }
+  stick2.k = level.scale || 1; stick2.solids = solids; twoP = true;
+  const b = bed || level.spawn, S = stick2.k;
+  stick2.respawn({ x: b.x + 70 * S, y: b.y - 50 * S }); stick2.facing = -1;
+}
 function startIntro() {
+  setupPlayers();
   if (!bed) return;   // every page load starts with the figure asleep in bed
   stick.lieDown(bed);
 }
@@ -1253,7 +1274,7 @@ function render() {
   } else if (showBg && bgEl) drawCover(bgEl, 0.3);
   if (mode !== "keystone") drawItems();
   if (mode !== "keystone") drawBed(false);
-  if (mode !== "edit") stick.draw(ctx);   // edit mode: the bed alone marks the start point
+  if (mode !== "edit") { stick.draw(ctx); if (twoP && stick2) stick2.draw(ctx); }   // edit mode: the bed alone marks the start point
   if (mode !== "keystone") drawBed(true);
   if (mode === "play") drawLevelTitle();
   else if (mode === "edit" && nextUI.preview > 0) { drawBanner((window.Levels && window.Levels.info() ? window.Levels.info().idx + 1 : 1), Math.min(1, nextUI.preview / 20)); nextUI.preview--; }
@@ -1285,11 +1306,15 @@ function stepGoal() {
     if (++goalT >= partyLen + GOAL_WAIT) { goalT = 0; endParty(); }
     return;
   }
-  const p = stick.body.position;
-  if (stick.grounded && !stick.seat && !stick.locked() && Math.abs(p.x - g.x) < 46 * stick.k && p.y > g.y - 120 * stick.k && p.y < g.y + 30) {
-    megaParty = !!(window.Levels && window.Levels.isLast());
-    partyLen = megaParty ? MEGA_PARTY : 240;
-    goalT = 1; stick.celebrate(partyLen); Sound.play(megaParty ? "megaFanfare" : "fanfare");
+  for (const [n, st] of [[1, stick], [2, twoP ? stick2 : null]]) {
+    if (!st) continue;
+    const p = st.body.position;
+    if (st.grounded && !st.seat && !st.locked() && Math.abs(p.x - g.x) < 46 * st.k && p.y > g.y - 120 * st.k && p.y < g.y + 30) {
+      megaParty = !!(window.Levels && window.Levels.isLast());
+      partyLen = megaParty ? MEGA_PARTY : 240;
+      goalT = 1; winner = twoP ? n : 0; st.celebrate(partyLen); Sound.play(megaParty ? "megaFanfare" : "fanfare");
+      break;
+    }
   }
 }
 // level number (only when a playlist of saved levels exists) and the celebration overlays; drawn before the mask zones: nothing is shown inside them
@@ -1301,21 +1326,31 @@ function drawLevelTitle() {
     if (nextUI.banner > 0) drawBanner(info.idx + 1, Math.min(1, nextUI.banner / 40, (220 - nextUI.banner) / 30));
   }
   if (nextUI.banner > 0) nextUI.banner--;
+  if (winner && goalT > 0) {   // 2 player game: who reached the flag first, as a subtitle under the level title
+    const a = Math.min(1, goalT / 30);
+    if (info) drawBanner(info.idx + 1, a);
+    ctx.globalAlpha = a; ctx.textAlign = "center"; ctx.font = "bold 64px sans-serif"; ctx.fillText(`PLAYER ${winner} WINS`, titleXY.x, titleXY.y + 160);
+  }
   ctx.restore();
   if (megaParty && goalT > 0) {
     drawFireworks(); drawConfetti(null, true);
   }
 }
-let last = performance.now(), acc = 0, padTxt = "", pendingJump = false, fellOut = 0, fallAt = null;
+let last = performance.now(), acc = 0, padTxt = "", pendingJump = false, pendingJump2 = false, fellOut = 0, fallAt = null;
+const IDLE_INP = { move: { x: 0, y: 0 }, aim: { x: 0, y: 0, m: 0 }, hasAim: false, grabL: false, grabR: false, run: false, jump: false, pick: false, usingPad: true, padActive: false, keyActive: false };
 function frame(now) {
   acc += Math.min(100, now - last); last = now;
   const inp = Input.poll();
   if (inp.anyPress) Sound.unlock();   // (a gamepad press only counts as a gesture in some browsers)
+  if (inp.p2 && inp.p2.jump) pendingJump2 = true;
+  if (inp.p2 && inp.p2.anyPress) Sound.unlock();
+  if (twoP && stick2 && inp.p2 && inp.p2.respawn) { const b = bed || level.spawn; stick2.respawn({ x: b.x + 70 * stick2.k, y: b.y - 50 * stick2.k }); Sound.play("respawn"); }
   if (inp.jump) pendingJump = true;   // a frame can run without a physics step (120 Hz displays): don't lose the press
   if (inp.menu) setMode(mode === "edit" ? "play" : "edit");
   if (inp.respawn) { goalT = 0; megaParty = false; fellOut = 0; stick.assist = 0; stick.respawn(level.spawn); Sound.play("respawn"); }
   const txt = inp.usingPad ? "🎮 " + inp.padName.replace(/\(.*?\)/g, "").slice(0, 40) : "no controller - press a button on the Xbox controller";
-  if (txt !== padTxt) { padTxt = txt; $("pad").textContent = txt; }
+  const txt2 = twoP && inp.p2 ? txt + "  ·  🎮 2 players" : txt;
+  if (txt2 !== padTxt) { padTxt = txt2; $("pad").textContent = txt2; }
   while (acc >= STEP) {
     if (mode === "play") {
       inp.jump = pendingJump; pendingJump = false;
@@ -1326,11 +1361,20 @@ function frame(now) {
         }
       }
       stick.update(inp);
+      const inp2 = twoP && stick2 ? { ...IDLE_INP, ...(inp.p2 || {}), jump: pendingJump2 } : null;   // (controller 2 gone mid-level: player 2 just stands)
+      pendingJump2 = false;
+      if (inp2) stick2.update(inp2);
       stepItems();
       Engine.update(engine, STEP);
       stick.fixPenetration();
+      if (inp2) stick2.fixPenetration();
       carryGuard();
       stick.limbs(inp);
+      if (inp2) {
+        stick2.limbs(inp2);
+        const q = stick2.body.position;   // fell out of the picture: simply back to the start
+        if (q.y > WORLD.h + 40 || q.x < -80 || q.x > WORLD.w + 80) { const b = bed || level.spawn; stick2.respawn({ x: b.x + 70 * stick2.k, y: b.y - 50 * stick2.k }); Sound.play("respawn"); }
+      }
       stepGoal();
       const p = stick.body.position;
       // fell out of the picture: scream, fade away, then respawn with a happy "yip"
@@ -1361,7 +1405,7 @@ function frame(now) {
 }
 
 window.BeamerApp = {   // for levels.js (named levels, level sequence)
-  get level() { return level; }, rebuild, pushUndo, save, loadBg, applyScale, startIntro, nextUI,
+  get level() { return level; }, get players() { return { stick, stick2, twoP, winner }; }, rebuild, pushUndo, save, loadBg, applyScale, startIntro, nextUI,
 };
 setTool("rect");
 setMode("play");
