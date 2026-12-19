@@ -54,6 +54,8 @@ let level = { shapes: [], spawn: { x: 800, y: 300 }, keystone: [[0, 0], [1, 0], 
 let solids = [];
 let hotairs = [];             // hot air balloons {it, x, y, vx, dir, parts}
 let planes = [];              // biplanes {it, x, y (wheel line), vx, vy, dir, onGround, s}
+let water = [];               // fountain water: small circles {b, t}
+let fountains = [];           // {it, t}
 let horns = [];               // trumpets lying around {it, taken}
 let chutes = [];              // parachutes lying around {it, taken}
 let clouds = [];              // drifting clouds {it, x}
@@ -122,6 +124,8 @@ function rebuild() {
   }
   Composite.add(engine.world, solids);
   stick.solids = solids; if (stick2) stick2.solids = solids;
+  for (const w of water) Composite.remove(engine.world, w.b);
+  water = []; fountains = [];
   // balls and balloons
   for (const d of dyn) { Composite.remove(engine.world, d.body); d.con && Composite.remove(engine.world, d.con); }
   dyn = [];
@@ -138,6 +142,7 @@ function rebuild() {
     } else if (it.t === "balloon") dyn.push(spawnBalloon(it));
     else if (it.t === "crate") buildCrate(it);
     else if (it.t === "hotair") buildHotAir(it);
+    else if (it.t === "fountain") buildFountain(it);
     else if (it.t === "parachute") chutes.push({ it, taken: false, takenBy: null, x: it.x, y: it.y });
     else if (it.t === "trumpet") horns.push({ it, taken: false, takenBy: null, x: it.x, y: it.y });
     else if (it.t === "plane") buildPlane(it);
@@ -152,6 +157,122 @@ function rebuild() {
 }
 const DYN = { category: 0x0008 };   // balls / marbles: collide with everything, including bridge planks
 // hot air balloon: slowly sails across the picture at a random height (new height on every pass).
+// Fountain: pedestal + basin (solid, the figure can stand on it) with a spout in the middle. The jet is a stream of small round water
+// drops (Matter bodies that only collide with the scenery and each other): they fill the basin, spill over its rims and run off sideways.
+const fountGeo = it => { const s = it.s || 1; return { s, W: 48 * s, rim: 58 * s, tip: 66 * s, r: 2.4 + 0.6 * s }; };
+function buildFountain(it) {
+  const o = { isStatic: true, friction: 0.05, label: "solid" }, g = fountGeo(it), s = g.s, x = it.x, y = it.y;
+  const parts = [
+    Bodies.rectangle(x, y - 17 * s, 16 * s, 34 * s, o),                  // pedestal column
+    Bodies.rectangle(x, y - 3 * s, 46 * s, 6 * s, o),                    // foot
+    Bodies.rectangle(x, y - 37 * s, 2 * g.W + 6 * s, 6 * s, o),          // basin floor (top face at y - 40 s)
+    Bodies.rectangle(x - g.W, y - 49 * s, 6 * s, 18 * s, o),             // basin walls (rim at y - 58 s)
+    Bodies.rectangle(x + g.W, y - 49 * s, 6 * s, 18 * s, o),
+    Bodies.rectangle(x, y - 52 * s, 6 * s, 24 * s, o),                   // spout
+  ];
+  solids.push(...parts); Composite.add(engine.world, parts);
+  const N = 28, g0 = fountGeo(it);
+  fountains.push({ it, t: 0, N, h: new Array(N).fill(0), v: new Array(N).fill(0), E: 17 * g0.s, spill: 0 });
+}
+const WATER_CAT = 0x0020, WATER_LIFE = 840;
+// Basin water = a row of spring-coupled columns (the classic height-field wave model: every column is pulled back to its rest level
+// by a spring and passes its motion on to its neighbours, so a splash runs through the basin as a damped wave and sloshes against the walls).
+// Drops of the jet that fall back into the basin splash into it; waves that rise above the rim spill over as drops that run off sideways.
+function waveStep(f, s) {
+  const { N, h, v } = f, k = 0.03, damp = 0.018, spread = 0.22;
+  for (let i = 0; i < N; i++) { v[i] += -k * h[i] - damp * v[i]; h[i] += v[i]; }
+  for (let pass = 0; pass < 4; pass++) {
+    const dl = new Array(N).fill(0);
+    for (let i = 0; i < N; i++) {
+      const l = i > 0 ? h[i - 1] : h[i], r = i < N - 1 ? h[i + 1] : h[i];
+      dl[i] = spread * (l + r - 2 * h[i]) * 0.5;
+    }
+    for (let i = 0; i < N; i++) { v[i] += dl[i]; h[i] += dl[i]; }
+  }
+  const lim = 9 * s; for (let i = 0; i < N; i++) h[i] = Math.max(-lim, Math.min(lim, h[i]));
+}
+function fountSurface(f, g, i) { return f.it.y - 40 * g.s - (f.E + f.h[i]); }   // y of column i's water surface
+function stepWater() {
+  for (const f of fountains) {
+    f.t++;
+    const g = fountGeo(f.it), s = g.s, v0 = 6.8 * Math.sqrt(s), x0 = f.it.x, y0 = f.it.y, inner = g.W - 3 * s, N = f.N;
+    waveStep(f, s);
+    f.E = Math.min(f.E, 17.4 * s);
+    if (!(f.t % 3)) {
+      if (water.length >= 420) { Composite.remove(engine.world, water.shift().b); }
+      const b = Bodies.circle(x0 + (Math.random() - 0.5) * 2, y0 - g.tip, g.r, {
+        friction: 0, frictionStatic: 0, restitution: 0.04, frictionAir: 0.002, density: 0.0006, slop: 0.3, label: "water",
+        collisionFilter: { category: WATER_CAT, mask: 0x0001 | WATER_CAT },   // only the scenery and other drops (not the figure, marbles, balloons)
+      });
+      Body.setVelocity(b, { x: (Math.random() - 0.5) * 1.8, y: -(v0 + (Math.random() - 0.5) * 1.2) });
+      Composite.add(engine.world, b); water.push({ b, t: 0 });
+    }
+    // drops falling into the basin splash into the surface and add to its volume
+    for (let i = water.length - 1; i >= 0; i--) {
+      const w = water[i], p = w.b.position, vy = w.b.velocity.y;
+      if (vy > 0 && Math.abs(p.x - x0) < inner - 1 && p.y > y0 - 58 * s - 2 && p.y < y0 - 38 * s) {
+        const c = Math.max(0, Math.min(N - 1, Math.floor((p.x - (x0 - inner)) / (2 * inner) * N)));
+        if (p.y >= fountSurface(f, g, c) - 2) {
+          const kick = Math.min(3.2 * s, vy * 0.5 * s);
+          for (let d = -2; d <= 2; d++) if (c + d >= 0 && c + d < N) f.v[c + d] += kick * (d ? 0.4 / Math.abs(d) : 1);
+          f.E += 0.1 * s; Composite.remove(engine.world, w.b); water.splice(i, 1);
+        }
+      }
+    }
+    // overflow: a wave that crests over the rim (or a full basin) spills a drop over that side
+    if (!(f.t % 5)) {
+      for (const side of [-1, 1]) {
+        const ci = side < 0 ? 0 : N - 1, depth = f.E + f.h[ci];
+        if (depth > 17 * s) {
+          f.E -= 0.1 * s; f.h[ci] -= 0.4 * s;
+          const b = Bodies.circle(x0 + side * (g.W + 1.5 * s), y0 - 58 * s - g.r - 1, g.r, {
+            friction: 0, frictionStatic: 0, restitution: 0.04, frictionAir: 0.002, density: 0.0006, slop: 0.3, label: "water",
+            collisionFilter: { category: WATER_CAT, mask: 0x0001 | WATER_CAT },
+          });
+          Body.setVelocity(b, { x: side * (0.9 + Math.random() * 0.8), y: -0.4 });
+          Composite.add(engine.world, b); water.push({ b, t: 0 });
+        }
+      }
+    }
+  }
+  for (let i = water.length - 1; i >= 0; i--) {
+    const w = water[i], p = w.b.position;
+    if (++w.t > WATER_LIFE || p.y > WORLD.h + 60 || p.x < -60 || p.x > WORLD.w + 60) { Composite.remove(engine.world, w.b); water.splice(i, 1); }
+  }
+}
+function drawWater() {
+  ctx.save();
+  for (const f of fountains) {   // basin: wavy surface over the basin floor
+    const g = fountGeo(f.it), s = g.s, x0 = f.it.x, inner = g.W - 3 * s, fl = f.it.y - 40 * s;
+    ctx.beginPath(); ctx.moveTo(x0 - inner, fl);
+    for (let i = 0; i < f.N; i++) ctx.lineTo(x0 - inner + (i + 0.5) / f.N * 2 * inner, fountSurface(f, g, i));
+    ctx.lineTo(x0 + inner, fl); ctx.closePath();
+    ctx.fillStyle = "rgba(255,255,255,.28)"; ctx.fill();
+    ctx.beginPath();
+    for (let i = 0; i < f.N; i++) { const px = x0 - inner + (i + 0.5) / f.N * 2 * inner, py = fountSurface(f, g, i); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.stroke();
+  }
+  if (water.length) {
+    ctx.fillStyle = "#fff"; ctx.beginPath();
+    for (const w of water) {
+      const p = w.b.position, r = w.b.circleRadius * (w.t > WATER_LIFE - 60 ? (WATER_LIFE - w.t) / 60 : 1);   // shrinks away at the end of its life
+      ctx.moveTo(p.x + r, p.y); ctx.arc(p.x, p.y, Math.max(0.2, r), 0, 7);
+    }
+    ctx.fill();
+  }
+  ctx.restore();
+}
+function drawFountain(it) {
+  const g = fountGeo(it), s = g.s, x = it.x, y = it.y;
+  ctx.save(); ctx.strokeStyle = "#fff"; ctx.fillStyle = "#000"; ctx.lineWidth = 3; ctx.lineJoin = ctx.lineCap = "round"; ctx.shadowColor = "rgba(255,255,255,.5)"; ctx.shadowBlur = 8;
+  ctx.beginPath(); ctx.moveTo(x - 23 * s, y); ctx.lineTo(x - 23 * s, y - 6 * s); ctx.lineTo(x - 8 * s, y - 6 * s); ctx.lineTo(x - 8 * s, y - 34 * s);   // foot + column
+  ctx.moveTo(x + 23 * s, y); ctx.lineTo(x + 23 * s, y - 6 * s); ctx.lineTo(x + 8 * s, y - 6 * s); ctx.lineTo(x + 8 * s, y - 34 * s);
+  ctx.moveTo(x - 23 * s, y); ctx.lineTo(x + 23 * s, y); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x - g.W - 3 * s, y - 58 * s); ctx.lineTo(x - g.W - 3 * s, y - 34 * s); ctx.lineTo(x + g.W + 3 * s, y - 34 * s); ctx.lineTo(x + g.W + 3 * s, y - 58 * s);   // basin
+  ctx.moveTo(x - g.W + 3 * s, y - 58 * s); ctx.lineTo(x - g.W + 3 * s, y - 40 * s); ctx.lineTo(x + g.W - 3 * s, y - 40 * s); ctx.lineTo(x + g.W - 3 * s, y - 58 * s);
+  ctx.moveTo(x - 3 * s, y - 40 * s); ctx.lineTo(x - 3 * s, y - 64 * s); ctx.lineTo(x + 3 * s, y - 64 * s); ctx.lineTo(x + 3 * s, y - 40 * s);   // spout
+  ctx.stroke(); ctx.restore();
+}
 // The basket is made of solid (moving) bodies: step in, ride along. y = floor of the basket.
 const hotGeo = (it, x, y) => { const s = it.s || 1; return { s, hw: 30 * s, wall: 30 * s, top: y - 30 * s, C: { x, y: y - 30 * s - 96 * s }, R: 52 * s }; };
 function buildHotAir(it) {
@@ -341,6 +462,7 @@ function rideFilter() {
 let windNow = 0;
 function stepItems() {
   windNow++;
+  stepWater();
   for (const st of players()) if (st.grounded && bridges.length && Math.abs(st.body.velocity.x) > 1 && windNow % 26 === 0 && bridges.some(br => br.planks.some(p => Math.abs(p.position.x - st.body.position.x) < 30 && Math.abs(p.position.y - st.body.position.y) < 90))) Sound.play("creak", 1);   // rope bridge creaks under foot
   for (const h of hotairs) moveHotAir(h);
   stepPlanes();
@@ -651,6 +773,7 @@ addEventListener("keydown", e => {
     else if (e.code === "KeyJ") setTool("hotair");
     else if (e.code === "KeyU") setTool("parachute");
     else if (e.code === "Digit1") setTool("trumpet");
+    else if (e.code === "Digit2") setTool("fountain");
     else if (e.code === "KeyE") setTool("goal");
     else if (e.code === "KeyT") setTool("block");
     else if (e.code === "KeyI") setTool("plane");
@@ -675,6 +798,7 @@ function itemHit(p) {
   for (let i = level.items.length - 1; i >= 0; i--) {
     const it = level.items[i];
     if (it.t === "hotair" ? (() => { const g = hotGeo(it, it.x, it.y); return Math.hypot(p.x - g.C.x, p.y - g.C.y) < g.R || (Math.abs(p.x - it.x) < g.hw && p.y > it.y - g.wall && p.y < it.y + 6); })()
+      : it.t === "fountain" ? (() => { const g = fountGeo(it); return Math.abs(p.x - it.x) < g.W + 8 && p.y > it.y - g.tip - 4 && p.y < it.y + 6; })()
       : it.t === "parachute" ? Math.hypot(p.x - it.x, p.y - it.y + 10) < 24
       : it.t === "trumpet" ? Math.abs(p.x - it.x) < 32 && p.y > it.y - 28 && p.y < it.y + 8
       : it.t === "goal" ? Math.abs(p.x - it.x) < 40 && p.y > it.y - 110 && p.y < it.y + 8
@@ -696,6 +820,7 @@ function itemHit(p) {
 // scale handles of placed objects (Move tool): ball radius, ladder height/width, balloon string length/size
 function itemHandles(it) {
   if (it.t === "hotair") { const g = hotGeo(it, it.x, it.y); return [{ n: "s", x: it.x + g.R, y: g.C.y }]; }
+  if (it.t === "fountain") { const g = fountGeo(it); return [{ n: "s", x: it.x + g.W + 3 * g.s, y: it.y - g.rim }]; }
   if (it.t === "cloud") return [{ n: "s", x: it.x + 1.6 * it.s, y: it.y + 0.3 * it.s }];
   if (it.t === "parachute" || it.t === "trumpet" || it.t === "goal") return [];
   if (it.t === "crate" || it.t === "mask") return [{ n: "br", x: it.x + it.w, y: it.y + it.h }];
@@ -763,6 +888,7 @@ function doDrag(p) {
   if (drag.kind === "scale") {
     const it = level.items[drag.i], n = drag.n;
     if (it.t === "hotair") it.s = Math.max(0.4, Math.min(2.5, Math.round((p.x - it.x) / 52 * 20) / 20));
+    else if (it.t === "fountain") it.s = Math.max(0.4, Math.min(2.5, Math.round((p.x - it.x) / 51 * 20) / 20));
     else if (it.t === "plane") it.s = Math.max(0.5, Math.min(2, Math.round(Math.abs(p.x - it.x) / 62 * 20) / 20));
     else if (it.t === "cloud") it.s = Math.max(20, Math.min(160, Math.round((p.x - it.x) / 1.6)));
     else if (it.t === "mask") { it.w = Math.max(20, Math.round(p.x - it.x)); it.h = Math.max(20, Math.round(p.y - it.y)); }
@@ -811,7 +937,7 @@ canvas.addEventListener("mousedown", e => {
   const p = toWorld(e);
   if (e.button === 2 || tool === "erase") return erase(p);
   if (e.button !== 0) return;
-  if (["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "parachute", "trumpet", "goal", "mask", "block", "plane"].includes(tool)) draft = { t: tool, x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+  if (["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "fountain", "parachute", "trumpet", "goal", "mask", "block", "plane"].includes(tool)) draft = { t: tool, x0: p.x, y0: p.y, x1: p.x, y1: p.y };
   else if (tool === "rect") draft = { t: "rect", x0: p.x, y0: p.y, x1: p.x, y1: p.y };
   else if (tool === "line") {
     if (!draft) draft = { t: "line", pts: [], cur: p };
@@ -842,9 +968,10 @@ addEventListener("mousemove", e => {
 const mm = {};
 addEventListener("mouseup", () => {
   if (drag) { const wasSpawn = drag.kind === "spawn"; drag = null; canvas.style.cursor = "grab"; rebuild(); if (wasSpawn) moveStart(); save(); }
-  if (mode === "edit" && draft && ["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "parachute", "trumpet", "goal", "mask", "block", "plane"].includes(draft.t)) {
+  if (mode === "edit" && draft && ["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "fountain", "parachute", "trumpet", "goal", "mask", "block", "plane"].includes(draft.t)) {
     const d = draft, dx = d.x1 - d.x0, dy = d.y1 - d.y0; draft = null;
-    if (d.t === "hotair") commitItem({ t: "hotair", x: Math.round(d.x0), y: Math.round(d.y0), s: Math.max(0.4, Math.min(2.5, Math.round(Math.hypot(dx, dy) / 52 * 20) / 20 || 1)) });
+    if (d.t === "fountain") commitItem({ t: "fountain", x: Math.round(d.x0), y: Math.round(d.y0), s: Math.max(0.4, Math.min(2.5, Math.round(Math.hypot(dx, dy) / 48 * 20) / 20 || 1)) });
+    else if (d.t === "hotair") commitItem({ t: "hotair", x: Math.round(d.x0), y: Math.round(d.y0), s: Math.max(0.4, Math.min(2.5, Math.round(Math.hypot(dx, dy) / 52 * 20) / 20 || 1)) });
     else if (d.t === "cloud") commitItem({ t: "cloud", seed: d.seed || Math.floor(Math.random() * 1e6), x: Math.round(d.x0), y: Math.round(d.y0), s: Math.max(20, Math.min(160, Math.round(Math.hypot(dx, dy)) || 60)) });
     else if (d.t === "plane") commitItem({ t: "plane", dir: dx < 0 ? -1 : 1, x: Math.round(d.x0), y: Math.round(d.y0), s: Math.max(0.5, Math.min(2, Math.round(Math.hypot(dx, dy) / 62 * 20) / 20 || 1)) });
     else if (d.t === "block") commitItem({ t: "block", x: Math.round(d.x0), y: Math.round(d.y0), r: Math.max(12, Math.min(60, Math.round(Math.hypot(dx, dy) / 2) * 1 || 18)) });
@@ -1262,6 +1389,8 @@ function drawItems() {
   if (mode === "play") {   // live objects
     for (const it of level.items) if (it.t === "ladder") drawLadder(it);
     for (const c of clouds) drawCloud(c.x, c.it.y, c.it.s, cloudSeed(c.it));
+    for (const it of level.items) if (it.t === "fountain") drawFountain(it);
+    drawWater();
     for (const h of hotairs) drawHotAir(h.it, h.x, h.y);
     for (const c of chutes) if (!c.taken) drawChutePack(c.x, c.y);
     for (const c of horns) if (!c.taken) drawTrumpetItem(c.x, c.y);
@@ -1279,6 +1408,7 @@ function drawItems() {
     if (it.t === "ladder") drawLadder(it);
     else if (it.t === "ball") drawBall(it.x, it.y, it.r, 0);
     else if (it.t === "hotair") drawHotAir(it, it.x, it.y);
+    else if (it.t === "fountain") drawFountain(it);
     else if (it.t === "parachute") drawChutePack(it.x, it.y);
     else if (it.t === "trumpet") drawTrumpetItem(it.x, it.y);
     else if (it.t === "goal") drawGoal(it.x, it.y, false);
@@ -1290,7 +1420,7 @@ function drawItems() {
     else if (it.t === "bridge") drawBridge(it, null);
     else drawBalloon(it.x, it.y, { x: it.x, y: it.y - it.len }, true, it.r || 24);
   }
-  if (mode === "edit" && draft && draft.x0 !== undefined && ["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "parachute", "trumpet", "goal", "mask", "block", "plane"].includes(draft.t)) {
+  if (mode === "edit" && draft && draft.x0 !== undefined && ["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "fountain", "parachute", "trumpet", "goal", "mask", "block", "plane"].includes(draft.t)) {
     ctx.globalAlpha = 0.6;
     const dx = draft.x1 - draft.x0, dy = draft.y1 - draft.y0;
     if (draft.t === "ladder") { const h = Math.max(90, Math.abs(dy)); drawLadder({ x: draft.x0 - 23, y: dy < 0 ? draft.y0 - h : draft.y0, w: 46, h }); }
@@ -1301,6 +1431,7 @@ function drawItems() {
     else if (draft.t === "block") drawBlock(draft.x0, draft.y0, Math.max(12, Math.min(60, Math.hypot(dx, dy) / 2 || 18)), 0);
     else if (draft.t === "mask") drawMaskZone(Math.min(draft.x0, draft.x1), Math.min(draft.y0, draft.y1), Math.abs(dx), Math.abs(dy));
     else if (draft.t === "hotair") drawHotAir({ s: Math.max(0.4, Math.min(2.5, Math.hypot(dx, dy) / 52 || 1)) }, draft.x0, draft.y0);
+    else if (draft.t === "fountain") drawFountain({ x: draft.x0, y: draft.y0, s: Math.max(0.4, Math.min(2.5, Math.hypot(dx, dy) / 48 || 1)) });
     else if (draft.t === "cloud") drawCloud(draft.x0, draft.y0, Math.max(20, Math.min(160, Math.hypot(dx, dy) || 60)), draft.seed = draft.seed || Math.floor(Math.random() * 1e6));
     else if (draft.t === "crate") drawCrate({ x: Math.min(draft.x0, draft.x1), y: Math.min(draft.y0, draft.y1), w: Math.max(60, Math.abs(dx)), h: Math.max(56, Math.abs(dy)) }, null);
     else if (draft.t === "bridge") drawBridge({ x1: draft.x0, y1: draft.y0, x2: draft.x1, y2: draft.y1 }, null);
