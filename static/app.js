@@ -44,6 +44,9 @@ let bridges = [];             // rope bridges {it, planks, cons}
 let dyn = [];                 // live objects: balls and balloons {it, body, con, gone}
 let mode = "play";            // play | edit | keystone
 let tool = "rect";
+const TITLE_POS = { tl: [40, 30, "left"], tc: [800, 30, "center"], tr: [1560, 30, "right"], ml: [40, 380, "left"], mc: [800, 380, "center"], mr: [1560, 380, "right"], bl: [40, 730, "left"], bc: [800, 730, "center"], br: [1560, 730, "right"] };
+let titlePos = localStorage.getItem("beamer-title-pos");
+if (!TITLE_POS[titlePos]) titlePos = "mc";
 let showBg = false;
 let draft = null, hover = null, undo = [], redo = [], drag = null, hoverPick = null;
 try { undo = JSON.parse(localStorage.getItem("beamer-undo") || "[]"); } catch (e) { undo = []; }   // the undo history survives a page reload
@@ -1230,9 +1233,6 @@ function render() {
 let goalT = 0, partyLen = 240, megaParty = false, advancing = false;
 const GOAL_WAIT = 100, MEGA_PARTY = 900;
 const nextUI = { banner: 0, preview: 0 };   // frames left of the big "LEVEL n / N" title (preview: shown in edit mode after changing its position)
-const TITLE_POS = { tl: [40, 30, "left"], tc: [800, 30, "center"], tr: [1560, 30, "right"], ml: [40, 380, "left"], mc: [800, 380, "center"], mr: [1560, 380, "right"], bl: [40, 730, "left"], bc: [800, 730, "center"], br: [1560, 730, "right"] };
-let titlePos = localStorage.getItem("beamer-title-pos");
-if (!TITLE_POS[titlePos]) titlePos = "mc";
 function drawBanner(n, alpha) {   // the big level title at the chosen position (edit panel: "Level title position")
   const [x, y, al] = TITLE_POS[titlePos];
   ctx.save(); ctx.fillStyle = "#fff"; ctx.shadowColor = "#fff"; ctx.shadowBlur = 30; ctx.textBaseline = "top";
