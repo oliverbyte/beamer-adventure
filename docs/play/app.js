@@ -375,7 +375,7 @@ function doRedo() {
   const s = redo.pop(); if (!s) return;
   undo.push(snap()); saveUndo(); restoreSnap(s); Sound.play("tick");
 }
-function commit(shape) { if ($("vis").checked) shape.vis = true; Sound.play("tick"); pushUndo(); level.shapes.push(shape); rebuild(); save(); }
+function commit(shape) { if (drawVis) shape.vis = true; Sound.play("tick"); pushUndo(); level.shapes.push(shape); rebuild(); save(); }
 function commitItem(it) { Sound.play("tick"); pushUndo(); level.items.push(it); rebuild(); save(); }
 
 function applyScale(v, persist = true) {
@@ -570,8 +570,10 @@ makeDraggable($("help"), $("help"), "beamer-help-pos");
 document.querySelectorAll("[data-tool]").forEach(b => (b.onclick = () => setTool(b.dataset.tool)));
 $("undoBtn").onclick = () => doUndo();
 $("redoBtn").onclick = () => doRedo();
+let drawVis = false;   // line / rectangle tools exist in two flavours: invisible (match real things in the photo) and visible (projected)
 function setTool(t) {
-  tool = t; draft = null; canvas.style.cursor = "";
+  drawVis = t === "vline" || t === "vrect";
+  tool = drawVis ? t.slice(1) : t; draft = null; canvas.style.cursor = "";
   document.querySelectorAll("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === t));
 }
 
@@ -593,6 +595,8 @@ addEventListener("keydown", e => {
   else if (mode === "edit") {
     if (e.code === "KeyR") setTool("rect");
     else if (e.code === "KeyL") setTool("line");
+    else if (e.code === "KeyQ") setTool("vline");
+    else if (e.code === "KeyA") setTool("vrect");
     else if (e.code === "KeyS") setTool("spawn");
     else if (e.code === "KeyX") setTool("erase");
     else if (e.code === "KeyM") setTool("move");
@@ -672,7 +676,8 @@ function hit(p) {
 const rectCorners = s => [[s.x, s.y], [s.x + s.w, s.y], [s.x + s.w, s.y + s.h], [s.x, s.y + s.h]];
 // Move tool: what is under the mouse? A line point / rectangle corner (reshape) or a whole shape (move)
 function pick(p) {
-  if (Math.hypot(level.spawn.x - p.x, level.spawn.y - p.y) < 16) return { kind: "spawn" };   // the start position
+  { const bx = bed ? bed.x : level.spawn.x, by = bed ? bed.y : level.spawn.y + 30;   // the bed IS the start-point icon
+    if (Math.abs(p.x - bx) < 55 && p.y > by - 50 && p.y < by + 12) return { kind: "spawn" }; }
   for (let i = level.items.length - 1; i >= 0; i--) {
     const h = itemHandles(level.items[i]).find(h => Math.hypot(h.x - p.x, h.y - p.y) < 11);
     if (h) return { i, kind: "scale", n: h.n };
@@ -695,7 +700,7 @@ function startDrag(p) {
   if (!pk) return;
   if (pk.kind === "title") { drag = { ...pk, p0: p, o: { ...titleXY } }; canvas.style.cursor = "grabbing"; return; }
   pushUndo();
-  if (pk.kind === "spawn") { drag = { ...pk }; canvas.style.cursor = "grabbing"; return; }
+  if (pk.kind === "spawn") { drag = { ...pk, p0: p, o: { ...level.spawn }, b0: { ...(bed || level.spawn) } }; canvas.style.cursor = "grabbing"; return; }
   if (pk.kind === "scale") { drag = pk; canvas.style.cursor = "grabbing"; return; }
   if (pk.kind === "item") { const it = level.items[pk.i]; drag = { ...pk, p0: p, o: { ...it } }; canvas.style.cursor = "grabbing"; return; }
   drag = pk.kind === "all"
@@ -704,7 +709,11 @@ function startDrag(p) {
   canvas.style.cursor = "grabbing";
 }
 function doDrag(p) {
-  if (drag.kind === "spawn") { level.spawn = { x: Math.round(p.x), y: Math.round(p.y) }; return; }
+  if (drag.kind === "spawn") {   // like the goal flag: moves with the mouse by the same offset; settles on the floor on release
+    const dx = Math.round(p.x - drag.p0.x), dy = Math.round(p.y - drag.p0.y);
+    level.spawn = { x: drag.o.x + dx, y: drag.o.y + dy, bed: true }; bed = { x: drag.b0.x + dx, y: drag.b0.y + dy };
+    return;
+  }
   if (drag.kind === "title") {
     titleXY = { x: Math.round(Math.max(150, Math.min(WORLD.w - 150, drag.o.x + p.x - drag.p0.x))), y: Math.round(Math.max(0, Math.min(WORLD.h - 150, drag.o.y + p.y - drag.p0.y))) };
     saveTitleXY(); $("titlepos").value = ""; nextUI.preview = 5;
@@ -768,8 +777,8 @@ canvas.addEventListener("mousedown", e => {
     draft.pts.push([Math.round(p.x), Math.round(p.y)]);
   } else if (tool === "move") startDrag(p);
   else if (tool === "spawn") {
-    pushUndo(); level.spawn = { x: Math.round(p.x), y: Math.round(p.y) };
-    stick.respawn(level.spawn); updateBed(); save();
+    pushUndo(); level.spawn = { x: Math.round(p.x), y: Math.round(p.y), bed: true }; bed = { x: level.spawn.x, y: level.spawn.y };
+    moveStart(); save();
   }
 });
 canvas.addEventListener("dblclick", () => { if (mode === "edit") { if (draft && draft.pts) draft.pts.pop(); finishLine(); } });
@@ -791,7 +800,7 @@ addEventListener("mousemove", e => {
 });
 const mm = {};
 addEventListener("mouseup", () => {
-  if (drag) { const wasSpawn = drag.kind === "spawn"; drag = null; canvas.style.cursor = "grab"; rebuild(); if (wasSpawn) { stick.respawn(level.spawn); updateBed(); } save(); }
+  if (drag) { const wasSpawn = drag.kind === "spawn"; drag = null; canvas.style.cursor = "grab"; rebuild(); if (wasSpawn) moveStart(); save(); }
   if (mode === "edit" && draft && ["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "parachute", "goal", "mask", "block", "plane"].includes(draft.t)) {
     const d = draft, dx = d.x1 - d.x0, dy = d.y1 - d.y0; draft = null;
     if (d.t === "hotair") commitItem({ t: "hotair", x: Math.round(d.x0), y: Math.round(d.y0), s: Math.max(0.4, Math.min(2.5, Math.round(Math.hypot(dx, dy) / 52 * 20) / 20 || 1)) });
@@ -825,11 +834,23 @@ addEventListener("mouseup", () => {
 let bed = null;   // { x, y (floor) }
 function updateBed() {   // the bed stands on the floor below the start point (stays there for good)
   const sp = level.spawn;
-  let gy = null;
-  for (let y = sp.y; y < WORLD.h && gy === null; y += 2) if (stick.floor({ x: sp.x, y })) gy = y;
-  bed = gy === null ? null : { x: sp.x, y: gy };
+  if (sp.bed) { bed = { x: sp.x, y: sp.y }; return; }   // placed / moved by hand: the bed stays exactly there
+  // legacy start point (figure position): the bed stands on the floor below it; nothing below the start point: the bed goes to the nearest spot (sideways) that has a floor below
+  for (const dx of [0, ...Array.from({ length: 150 }, (_, i) => [(i + 1) * 4, -(i + 1) * 4]).flat()]) {
+    const x = sp.x + dx;
+    if (x < 0 || x > WORLD.w) continue;
+    for (let y = sp.y; y < WORLD.h; y += 2) if (stick.floor({ x, y })) { bed = { x, y }; return; }
+  }
+  bed = null;
 }
 stick.nearBed = () => bed && Math.abs(stick.body.position.x - bed.x) < 55 * stick.k && Math.abs(stick.w(stick.loc.ref).y - (bed.y - stick.STAND)) < 30 * stick.k ? bed : null;
+// start point changed: bed, start point and figure always move together (figure lies in the bed again)
+function moveStart() {
+  if (bed) level.spawn = { x: Math.round(bed.x), y: Math.round(bed.y), bed: true };   // start point = the bed, exactly where it was put
+  updateBed();
+  stick.respawn(level.spawn);
+  if (bed) stick.lieDown(bed);
+}
 function startIntro() {
   if (!bed) return;   // every page load starts with the figure asleep in bed
   stick.lieDown(bed);
@@ -1229,12 +1250,10 @@ function render() {
       drawShape({ t: "rect", x: Math.min(draft.x0, draft.x1), y: Math.min(draft.y0, draft.y1), w: Math.abs(draft.x1 - draft.x0), h: Math.abs(draft.y1 - draft.y0) }, "#fd5", "rgba(255,220,80,.25)");
     }
     if (draft && draft.t === "line") drawShape({ t: "line", pts: [...draft.pts, [draft.cur.x, draft.cur.y]] }, "#fd5", "");
-    ctx.fillStyle = "#fd5"; ctx.beginPath(); ctx.arc(level.spawn.x, level.spawn.y, 7, 0, 7); ctx.fill();
-    ctx.font = "16px sans-serif"; ctx.fillText("Start", level.spawn.x + 12, level.spawn.y + 5);
   } else if (showBg && bgEl) drawCover(bgEl, 0.3);
   if (mode !== "keystone") drawItems();
   if (mode !== "keystone") drawBed(false);
-  stick.draw(ctx);
+  if (mode !== "edit") stick.draw(ctx);   // edit mode: the bed alone marks the start point
   if (mode !== "keystone") drawBed(true);
   if (mode === "play") drawLevelTitle();
   else if (mode === "edit" && nextUI.preview > 0) { drawBanner((window.Levels && window.Levels.info() ? window.Levels.info().idx + 1 : 1), Math.min(1, nextUI.preview / 20)); nextUI.preview--; }

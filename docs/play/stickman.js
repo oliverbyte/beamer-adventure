@@ -195,12 +195,14 @@ class Stickman {
   floor(p) { return Query.point(this.only || this.solids, p).some(b => b.label !== "ladder" && b !== this.carry); }
 
   // ---------- Ground ----------
+  // ground = solid, but a steep / vertical line is a wall, not something to stand on (else the figure "lands" on the line it climbs)
+  groundAt(p) { return Query.point(this.only || this.solids, p).some(b => b.label !== "ladder" && b !== this.carry && !(b.label === "solid" && b.angle && Math.abs(Math.cos(b.angle)) < 0.6)); }
   groundDist(ref) {
     let best = Infinity;
     const S = this.k;
     for (const ox of [-7 * S, 0, 7 * S]) {
       for (let dy = 10 * S; dy <= this.STAND + 24 * S; dy += 3) {
-        if (this.floor({ x: ref.x + ox, y: ref.y + dy })) { best = Math.min(best, dy); break; }
+        if (this.groundAt({ x: ref.x + ox, y: ref.y + dy })) { best = Math.min(best, dy); break; }
       }
     }
     return best;
@@ -245,7 +247,7 @@ class Stickman {
   // Hand over hand: look for a higher grip (up the wall, over the top edge)
   climbStep(i) {
     const h = this.hands[i], sh = this.sh(i), f = this.facing, S = this.k;
-    let best = null;
+    let best = null; const cands = [];
     // (ladder rungs are thin: probe in fine steps when there are ladders)
     const radii = [this.REACH - 2 * S, 24 * S, 14 * S];
     if (this.solids.some(b => b.label === "ladder")) { radii.length = 0; for (let r = this.REACH - 2 * S; r >= 12 * S; r -= 3.5 * S) radii.push(r); }
@@ -263,14 +265,33 @@ class Stickman {
           if (this.solid(q)) continue;
           const dist = Vector.magnitude(Vector.sub(q, sh));
           if (dist > this.REACH + 6 * S || q.y > h.pin.y - 3 * S || this.throughSolid(sh, q)) continue;
-          if (!best || q.y < best.q.y) best = { q, dist };
+          cands.push({ q, dist });
         }
       }
     }
+    // steady climbing: take the highest grip that is only a comfortable step up (not a lunge to full reach), except a top edge (mantle)
+    const goal = sh.y - 0.85 * this.REACH;
+    const top = cands.filter(c => this.isTopFace(c.q)), inReach = cands.filter(c => c.q.y >= goal);
+    const pool = top.length ? top : inReach.length ? inReach : cands;
+    for (const c of pool) if (!best || (pool === cands ? c.q.y > best.q.y : c.q.y < best.q.y)) best = c;
     if (!best) return false;
     this.release(i, true);
     this.pinAt(i, best.q, best.dist);
     return true;
+  }
+  // Climbing DOWN: the hand slides down the wall / line / ladder (follows its surface); at the end of the wall it lets go
+  slideDown(i, dy) {
+    const h = this.hands[i], f = this.facing, S = this.k, y = h.pin.y + dy;
+    for (let ox = -6 * S; ox <= 12 * S; ox += 1) {
+      const p0 = { x: h.pin.x + f * ox, y };
+      if (!this.solid(p0)) continue;
+      const q = { x: p0.x, y };
+      for (let n = 0; n < 30 && this.solid(q); n++) q.x -= f;
+      if (this.solid(q) || Math.abs(q.x - h.pin.x) > 8 * S) return false;
+      h.pin.x = q.x; h.pin.y = y;   // (the constraint's pointB is this very object)
+      return true;
+    }
+    return false;
   }
   // Is this grip on the underside of something (ceiling)? Solid above and to both sides above it.
   // (A wall face has free space on one side, so it does not count.)
@@ -304,12 +325,13 @@ class Stickman {
     return this.floor({ x: q.x, y: q.y + 4 * S }) && !this.floor({ x: q.x, y: q.y - 5 * S });
   }
   // Monkey bars: move the rear hand forward along the surface (ahead in direction d = +1/-1)
-  traverseStep(i, d) {
+  traverseStep(i, d, fast = false) {
     const h = this.hands[i], sh = this.sh(i), S = this.k;
+    const RE = this.REACH * (fast ? 1.3 : 1), ahead = (fast ? 3 : 5) * S;   // fast: reaches further per grip
     const dirs = [[d * 0.25, -1], [d * 0.6, -0.8], [d * 0.9, -0.45], [d, -0.1], [d * 0.9, 0.3]];
     let best = null;
     for (const [dx, dy] of dirs) {
-      for (const r of [this.REACH + 4 * S, this.REACH - 2 * S, 24 * S, 14 * S]) {
+      for (const r of [RE + 4 * S, RE - 2 * S, this.REACH - 2 * S, 24 * S, 14 * S]) {
         const p0 = { x: sh.x + dx * r, y: sh.y + dy * r };
         if (!this.solid(p0)) continue;
         const toSh = Vector.normalise(Vector.sub(sh, p0));
@@ -317,7 +339,7 @@ class Stickman {
         for (let n = 0; n < 60 && this.solid(q); n++) { q.x += toSh.x; q.y += toSh.y; }
         if (this.solid(q)) continue;
         const dist = Vector.magnitude(Vector.sub(q, sh));
-        if (dist > this.REACH + 6 * S || d * q.x < d * h.pin.x + 5 * S || this.throughSolid(sh, q)) continue;
+        if (dist > RE + 6 * S || d * q.x < d * h.pin.x + ahead || this.throughSolid(sh, q)) continue;
         if (!best || d * q.x > d * best.q.x) best = { q, dist };
       }
     }
@@ -532,6 +554,15 @@ class Stickman {
       if (s.t >= WAKE) {
         this.body.parts.forEach((p, i) => (p.collisionFilter.mask = s.mask[i]));
         this.placeRef(bed.x, standY, 0);
+        // standing up inside a line / wall would make the physics shove the figure far away: pick the nearest free spot instead
+        const hit = () => Query.collides(this.body, this.solids.filter(o => o !== this.carry)).length > 0;
+        if (hit()) {
+          search: for (let dy = 0; dy <= 60; dy += 3) for (const dx of [0, 6, -6, 12, -12, 20, -20, 30, -30]) {
+            this.placeRef(bed.x + dx * S, standY - dy * S, 0);
+            if (!hit()) break search;
+          }
+          if (hit()) this.placeRef(bed.x, standY, 0);   // nothing free nearby: stay put
+        }
         this.sleep = null; this.idleT = 240;
         // no stretching routine any more: control is free right away; a short yawn plays only while the figure stands still
         this.emote = { name: "yawn", dur: 90, t: 0 }; this.lastEmote = "yawn"; this.snd("yawn");
@@ -555,7 +586,7 @@ class Stickman {
     if (inp.jump) this.jumpBuf = 8; else if (this.jumpBuf > 0) this.jumpBuf--;   // jump buffer: a press just before landing still counts
     // hanging on a wall / line / ladder (not under a ceiling): always face the thing we hold, stick sideways does not turn us
     const wallGrips = this.grounded ? [] : this.hands.map((h, i) => (h.pin && !this.isCeiling(h.pin) ? h.pin.x - this.sh(i).x : 0)).filter(dx => Math.abs(dx) > 3 * S);
-    const wallHang = wallGrips.length > 0;
+    const wallHang = this.wallHang = wallGrips.length > 0;
     if (wallHang) {
       const f = Math.sign(wallGrips.reduce((a, b) => a + b, 0));
       if (f && f !== this.facing) { this.facing = f; this.mirrorPose(); }
@@ -644,8 +675,9 @@ class Stickman {
       Body.setAngularVelocity(b, 0);
     } else if (pins) {
       // Hanging: free pendulum, lightly damped; stick swings, up/down = reel in / let out
-      Body.setAngularVelocity(b, b.angularVelocity * 0.96 - wrap(b.angle) * 0.006);
-      if (!wallHang) Body.applyForce(b, b.position, { x: mv.x * 0.00018 * b.mass, y: 0 });
+      if (wallHang) { Body.setAngle(b, wrap(b.angle) * 0.6); Body.setAngularVelocity(b, 0); }   // on a wall / line the body hangs upright (no tilting / flapping)
+      else Body.setAngularVelocity(b, b.angularVelocity * 0.96 - wrap(b.angle) * 0.006);
+      if (!wallHang) Body.applyForce(b, b.position, { x: mv.x * 0.00018 * (inp.run ? 1.8 : 1) * b.mass, y: 0 });   // (faster: the body keeps up with the hands)
       const sp = Math.hypot(b.velocity.x, b.velocity.y);
       if (--this.swingT <= 0 && sp > 2.5) { this.snd("swing", clamp(sp / 7, 0.3, 1)); this.swingT = 22; }
     } else {
@@ -657,7 +689,13 @@ class Stickman {
     for (let i = 0; i < 2; i++) {
       const h = this.hands[i];
       // hanging under a ceiling line: pushing up must not pull the body/legs up (looks silly and twists the figure)
-      if (h.pin) h.con.length = clamp(h.con.length + (this.isCeiling(h.pin) ? Math.max(0, mv.y) : mv.y) * 1.8 * S, this.minLen(h.pin, i), this.REACH);
+      if (!h.pin) continue;
+      let dl = (this.isCeiling(h.pin) ? Math.max(0, mv.y) : mv.y) * 1.8 * S;
+      if (wallHang && mv.y > 0.2 && !this.isCeiling(h.pin) && !this.grounded) {   // going down a wall: slide the grips down, keep the arm length
+        if (!this.slideDown(i, mv.y * 1.5 * S)) this.release(i);
+        continue;
+      }
+      h.con.length = clamp(h.con.length + dl, this.minLen(h.pin, i), this.REACH);
     }
     if (this.climbCd > 0) this.climbCd--;
     if (pins && mv.y < -0.4 && this.climbCd === 0 && !pinned.some(h => this.isCeiling(h.pin))) {   // no pulling yourself up through a ceiling
@@ -666,7 +704,9 @@ class Stickman {
     } else if (pins === 2 && this.hanging && Math.abs(mv.x) > 0.4 && (mv.y > -0.4 || pinned.some(h => this.isCeiling(h.pin))) && this.climbCd === 0) {
       // hanging with both hands + stick sideways = brachiate hand over hand (monkey bars)
       const d = Math.sign(mv.x), rear = this.hands[0].pin.x * d < this.hands[1].pin.x * d ? 0 : 1;
-      if (this.traverseStep(rear, d)) { this.climbCd = 8; this.climbTgt = (this.climbTgt || 0) + Math.PI * 0.6; }
+      const fast = !!inp.run;   // left stick pressed = faster hand over hand: shorter pause, longer reach, hands may swap if one cannot move on
+      if (this.traverseStep(rear, d, fast) || (fast && this.traverseStep(1 - rear, d, fast))) { this.climbCd = fast ? 4 : 8;
+        this.climbTgt = (this.climbTgt || 0) + Math.PI * 0.6; }
     }
 
     // mantle (press-up): hands are on a top surface and we are fully pulled in. Scripted like a real climb-up:
@@ -762,6 +802,7 @@ class Stickman {
   limbs(inp0) {
     const inp = this.locked() ? Stickman.neutral(inp0) : inp0;
     const b = this.body, S = this.k;
+    if (this.wallHang && !this.grounded) Body.setAngle(b, wrap(b.angle) * 0.5);   // constraints must not tilt the body while climbing a wall
     const vxs = b.velocity.x;
     const aimDir = i => {
       let d = null;
@@ -849,7 +890,16 @@ class Stickman {
         let tx = hip.x + (i ? 5 : -5) * S, ty = hip.y + 30 * S, kf = 0.04;
         if (this.sleep) { const o = Vector.rotate({ x: (i ? 5 : -5) * S, y: 30 * S }, b.angle); tx = hip.x + o.x; ty = hip.y + o.y; kf = 0.4; }
         if (this.seat) { tx = hip.x + this.facing * (15 + i * 5) * S; ty = hip.y + 11 * S; kf = 0.5; }   // sitting: legs forward
-        // hanging: the legs simply dangle (no knee lifting / foot pushing while moving along a line or climbing)
+        // hanging: under a ceiling the legs simply dangle; climbing up a wall / vertical line they help a little (alternating knee)
+        if (this.hanging && !this.mantle && this.hands.some(h => h.pin && !this.isCeiling(h.pin))) {
+          // calm: the leg cycle is driven by the real upward speed of the body (no pulses), feet only lift, they never push sideways
+          const vyc = this.body.velocity.y;
+          this.climbPh = (this.climbPh || 0) + Math.max(0, -vyc) * 0.1 / S;
+          const up = Math.max(0, Math.sin(this.climbPh + i * Math.PI));
+          const sw = this.climbSw = (this.climbSw || 0) + ((vyc < -0.25 ? 1 : 0) - (this.climbSw || 0)) * 0.06;
+          ty -= (1 + 7 * up) * S * sw;
+          kf = 0.12;
+        }
         f.x += (tx - f.x) * kf; f.y += (ty - f.y) * kf;
         if (this.mantle) {   // swing the leading foot up onto the surface first, then the other one
           const m = this.mantle, u = m.t / m.N, lead = i === (m.f > 0 ? 1 : 0);
