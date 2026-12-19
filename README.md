@@ -2,6 +2,10 @@
 
 **[▶ Play the demo in your browser](https://oliverbyte.github.io/beamer-adventure/play/)** · **[Project page](https://oliverbyte.github.io/beamer-adventure/)**
 
+[![Beamer Adventure demo video - click to watch on Instagram](docs/screenshot.png)](https://www.instagram.com/p/DhIT0pToNPf/)
+
+*Click the picture to watch the demo video (Instagram) - GitHub does not allow embedding videos from other sites in a README.*
+
 A cute white stickman that you steer with an Xbox controller and that climbs over your real
 living room - projected with a beamer. Physics-based (Matter.js), no dependencies besides Python 3.
 
