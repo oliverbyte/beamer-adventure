@@ -323,6 +323,14 @@ function buildRope(it) {
 function stepRopes() {
   for (const r of ropes) {
     const { pts, seg, it } = r, N = pts.length - 1, t = windNow;
+    for (const st of players()) for (const h of st.hands) {   // a hand that has just gripped this rope remembers where on it (segment + fraction)
+      if (!h.pin || h.pin.rope || h.pin.onStr) continue;
+      for (let i = 0; i < N; i++) {
+        const a = pts[i], b = pts[i + 1], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1;
+        const u = Math.max(0, Math.min(1, ((h.pin.x - a.x) * dx + (h.pin.y - a.y) * dy) / l2));
+        if (Math.hypot(h.pin.x - (a.x + dx * u), h.pin.y - (a.y + dy * u)) < 9) { h.pin.rope = { r, i, u }; break; }
+      }
+    }
     const blocked = (x, y) => Query.point(solids, { x, y }).some(b => b.label !== "ladder" && !b.isSensor);   // lines, rectangles, blocks, boats ...: the rope cannot swing through them
     for (const q of pts) { q.ox = q.x; q.oy = q.y; }
     for (let i = 1; i <= N; i++) {
@@ -330,10 +338,6 @@ function stepRopes() {
       q.px = q.x; q.py = q.y;
       const gust = Math.sin(t * 0.021 + it.x * 0.013) * 0.5 + Math.sin(t * 0.0067 + 1.3) * 0.35 + Math.sin(t * 0.05 + i * 0.4) * 0.12;
       q.x += vx + gust * 0.045 * (0.3 + k); q.y += vy + 0.6;
-    }
-    for (const st of players()) {   // a hanging figure drags the rope along a little
-      const hp = st.hands && st.hands.find(h => h.pin && h.pin.label === "ladder" && r.bodies.includes(h.pin));
-      if (hp) { const i = Math.max(1, Math.min(N, r.bodies.indexOf(hp.pin) + 1)); pts[i].x += (st.body.position.x - pts[i].x) * 0.15; }
     }
     for (let it2 = 0; it2 < 8; it2++) {
       pts[0].x = it.x; pts[0].y = it.y;
@@ -357,6 +361,14 @@ function stepRopes() {
           b.x = b.ox; b.y = b.oy; b.px = b.x; b.py = b.y;
         }
       }
+    }
+    for (const st of players()) for (const h of st.hands) {   // the hands that hold this rope move with it, so a hanging figure swings along
+      const rp = h.pin && h.pin.rope;
+      if (!rp || rp.r !== r) continue;
+      if (rp.lx !== undefined && (Math.abs(h.pin.x - rp.lx) > 0.5 || Math.abs(h.pin.y - rp.ly) > 0.5)) { h.pin.rope = null; continue; }   // the climbing code moved the grip: find its place on the rope again
+      const a = pts[rp.i], b = pts[rp.i + 1];
+      h.pin.x = a.x + (b.x - a.x) * rp.u; h.pin.y = a.y + (b.y - a.y) * rp.u; rp.lx = h.pin.x; rp.ly = h.pin.y;
+      if (h.con) h.con.pointB = { x: h.pin.x, y: h.pin.y };
     }
     for (let i = 0; i < N; i++) {
       const a = pts[i], b = pts[i + 1], bd = r.bodies[i];
