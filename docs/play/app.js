@@ -1368,8 +1368,11 @@ function frame(now) {
   if (inp.jump) pendingJump = true;   // a frame can run without a physics step (120 Hz displays): don't lose the press
   if (inp.menu) setMode(mode === "edit" ? "play" : "edit");
   if (inp.respawn) { goalT = 0; megaParty = false; stick.fellOut = 0; stick.assist = 0; stick.respawn(level.spawn); Sound.play("respawn"); }
-  const txt = inp.usingPad ? "🎮 " + inp.padName.replace(/\(.*?\)/g, "").slice(0, 40) : "no controller - press a button on the Xbox controller";
-  const txt2 = twoP && inp.p2 ? txt + "  ·  🎮 2 players" : txt;
+  const nm = id => (id || "").replace(/\(.*?\)/g, "").trim().slice(0, 28) || "controller";
+  const n = inp.pads || 0;
+  const txt2 = n === 0 ? "no controller - press a button on the Xbox controller"
+    : n === 1 ? "🎮 1 controller: " + nm(inp.padName)
+    : `🎮 ${n} controllers: P1 ${nm(inp.padName)} · P2 ${nm(inp.p2 && inp.p2.padName)}` + (twoP ? " · 2 player race" : " · 2 players from the next level start") + (n > 2 ? ` (${n - 2} more ignored)` : "");
   if (txt2 !== padTxt) { padTxt = txt2; $("pad").textContent = txt2; }
   while (acc >= STEP) {
     if (mode === "play") {
