@@ -354,6 +354,9 @@ class Stickman {
     this.emote = { name, dur, t: 0 }; this.lastEmote = name;
     if (name === "stretch") this.snd("yawn");
   }
+  celebrate(dur) {   // arrived at the goal: cheer with both arms up and hop around (locks the controls until it is over)
+    this.emote = { name: "cheer", dur, t: 0, wake: true }; this.lastEmote = "cheer"; this.idleT = 0;
+  }
   // where a hand should go during the current emote (null = normal idle arm)
   emoteHand(i, sh) {
     const S = this.k, f = this.facing, side = i ? 1 : -1, t = this.emote.t, front = i === (f > 0 ? 1 : 0);
@@ -373,6 +376,10 @@ class Stickman {
       case "stomp": return { x: sh.x + side * 9 * S, y: sh.y + 22 * S, k: 0.2 };   // arms hang stiffly
       case "stretch": return { x: sh.x + side * 7 * S, y: sh.y - 30 * S, k: 0.2 };
       case "hop": return { x: sh.x + side * 12 * S, y: sh.y - 26 * S, k: 0.3 };
+      case "cheer": {   // both arms up, pumping
+        const ph = t * 0.35 + i * 1.3;
+        return { x: sh.x + side * (12 + Math.sin(ph) * 4) * S, y: sh.y - 30 * S - Math.abs(Math.sin(ph)) * 9 * S, k: 0.3 };
+      }
       case "dance": {
         const ph = t * 0.22 + i * Math.PI;
         return { x: sh.x + side * (10 + Math.sin(ph) * 6) * S, y: sh.y - 8 * S - Math.sin(ph) * 22 * S, k: 0.35 };
@@ -609,6 +616,7 @@ class Stickman {
       else if (this.emote && ++this.emote.t >= this.emote.dur) { this.emote = null; this.idleT = 150; }
       const em = this.emote;
       if (em && em.name === "scratch" && em.t % 7 === 3) this.snd("scratch");
+      if (em && em.name === "cheer" && em.t % 70 === 10) this.snd("yahoo", 0.8);
       if (em && em.name === "dance") { if (em.t % 14 === 0) this.snd("beat"); else if (em.t % 14 === 7) this.snd("hat"); }
       // look around: turn to the other side, look, turn back, look again
       if (this.emote && this.emote.name === "turn" && [35, 100, 150].includes(this.emote.t)) {
@@ -716,6 +724,9 @@ class Stickman {
         this.snd("jump", 0.75 + 0.35 * sprint);
         if (sprint > 0.6) this.snd("yahoo");   // long running jump: "Ya-hoo!"
       }
+    }
+    if (this.emote && this.emote.name === "cheer" && this.grounded && this.jumpCd === 0 && this.emote.t % 45 === 12) {
+      vy = -6.2 * sqS; this.jumpCd = 8; this.coyote = 0; this.snd("jump", 0.5);   // victory hops
     }
     if (this.emote && this.emote.name === "hop" && this.grounded && this.jumpCd === 0 && (this.emote.t === 10 || this.emote.t === 45)) {
       vy = -5.5 * sqS; this.jumpCd = 8; this.coyote = 0;   // little hop in place

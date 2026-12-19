@@ -32,3 +32,13 @@ body.fs[data-mode="play"] #hud { display: none; }
 body.fs[data-mode="play"], body.fs[data-mode="play"] * { cursor: none !important; }
 #panel label { display: flex; align-items: center; gap: 8px; width: 100%; }
 #panel input[type=range] { flex: 1; }
+.sub { width: 100%; font-size: 12px; color: #7fd; }
+#panel input[type=text], #panel select { font: inherit; color: #eee; background: #222; border: 1px solid #666; border-radius: 8px; padding: 4px 8px; min-width: 0; flex: 1; }
+#lvlstatus:not(:empty) { margin-bottom: 8px; color: #fd5; opacity: 1; }
+#panel { max-height: calc(100vh - 20px); overflow-y: auto; }
+#panel .row { margin-bottom: 6px; }
+#panel details { margin-top: 4px; cursor: pointer; }
+#toast { position: fixed; left: 50%; top: 14px; transform: translate(-50%, -20px); padding: 8px 16px; border-radius: 10px;
+  background: rgba(30,30,30,.95); color: #fd5; border: 1px solid #fd5; opacity: 0; pointer-events: none; transition: .25s; z-index: 10; }
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+body[data-mode="play"] #toast { display: none; }

@@ -499,13 +499,13 @@ addEventListener("resize", layout);
 
 // ---------------------------------------------------------------- Modes
 const HELP = {
-  play: "Left stick: walk (press it: run) / swing · Right stick: reach hands\nA: jump · RT = action: hold to grab a line / ladder / balloon string (in the air or hanging, release to let go) · tap: crouch + pick up a marble, tap again: drop it · tap at the bed: lie down · tap near a parachute: put it on, tap in mid-air: open / close it · Y: back to start · Start button: edit mode\n(Keyboard: WASD, Space, C = action like RT, hold a mouse button = grab) · R: reload page",
-  edit: "Draw the surfaces the figure may walk on and climb.\nRight click = erase · Cmd+Z = undo, Cmd+Shift+Z = redo · Tab/Start = back to play · K = calibrate projector · Shift+R = reload page",
+  play: "Left stick: walk (press it: run) / swing · Right stick: reach hands\nA: jump · RT = action: hold to grab a line / ladder / balloon string (in the air or hanging, release to let go) · tap: crouch + pick up a marble, tap again: drop it · tap at the bed: lie down · tap near a parachute: put it on, tap in mid-air: open / close it · Y: back to start · reach the finish flag (bottom right): cheering, then the next saved level starts in the bed · Start button: edit mode\n(Keyboard: WASD, Space, C = action like RT, hold a mouse button = grab) · R: reload page",
+  edit: "Draw the surfaces the figure may walk on and climb.\nRight click = erase · Cmd+Z = undo, Cmd+Shift+Z = redo · B = show the background picture (edit mode stays black) · Tab/Start = back to play · K = calibrate projector · Shift+R = reload page",
   keystone: "Drag the four corners until the image fits the wall.\nK = done",
 };
 function setMode(m) {
   if (draft) draft = null;
-  mode = m;
+  mode = m; if (m !== "play") { goalT = 0; megaParty = false; }
   document.body.classList.toggle("edit", m === "edit");
   document.body.dataset.mode = m;
   panel.hidden = m !== "edit";
@@ -600,6 +600,7 @@ addEventListener("keydown", e => {
     else if (e.code === "KeyW") setTool("cloud");
     else if (e.code === "KeyJ") setTool("hotair");
     else if (e.code === "KeyU") setTool("parachute");
+    else if (e.code === "KeyE") setTool("goal");
     else if (e.code === "KeyT") setTool("block");
     else if (e.code === "KeyI") setTool("plane");
     else if (e.code === "KeyZ" && !e.metaKey && !e.ctrlKey) setTool("mask");
@@ -624,6 +625,7 @@ function itemHit(p) {
     const it = level.items[i];
     if (it.t === "hotair" ? (() => { const g = hotGeo(it, it.x, it.y); return Math.hypot(p.x - g.C.x, p.y - g.C.y) < g.R || (Math.abs(p.x - it.x) < g.hw && p.y > it.y - g.wall && p.y < it.y + 6); })()
       : it.t === "parachute" ? Math.hypot(p.x - it.x, p.y - it.y + 10) < 24
+      : it.t === "goal" ? Math.abs(p.x - it.x) < 40 && p.y > it.y - 110 && p.y < it.y + 8
       : it.t === "cloud" ? Math.abs(p.x - it.x) < 1.7 * it.s && Math.abs(p.y - it.y) < 0.9 * it.s
       : it.t === "plane" ? Math.abs(p.x - it.x) < 60 * (it.s || 1) && p.y > it.y - 75 * (it.s || 1) && p.y < it.y + 6
       : it.t === "block" ? Math.abs(p.x - it.x) < it.r + 4 && Math.abs(p.y - it.y) < it.r + 4
@@ -640,6 +642,7 @@ function itemHit(p) {
 function itemHandles(it) {
   if (it.t === "hotair") { const g = hotGeo(it, it.x, it.y); return [{ n: "s", x: it.x + g.R, y: g.C.y }]; }
   if (it.t === "cloud") return [{ n: "s", x: it.x + 1.6 * it.s, y: it.y + 0.3 * it.s }];
+  if (it.t === "parachute" || it.t === "goal") return [];
   if (it.t === "crate" || it.t === "mask") return [{ n: "br", x: it.x + it.w, y: it.y + it.h }];
   if (it.t === "bridge") return [{ n: "a", x: it.x1, y: it.y1 }, { n: "b", x: it.x2, y: it.y2 }];
   if (it.t === "plane") return [{ n: "s", x: it.x + 62 * (it.s || 1) * (it.dir || 1), y: it.y }];
@@ -737,7 +740,7 @@ canvas.addEventListener("mousedown", e => {
   const p = toWorld(e);
   if (e.button === 2 || tool === "erase") return erase(p);
   if (e.button !== 0) return;
-  if (["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "parachute", "mask", "block", "plane"].includes(tool)) draft = { t: tool, x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+  if (["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "parachute", "goal", "mask", "block", "plane"].includes(tool)) draft = { t: tool, x0: p.x, y0: p.y, x1: p.x, y1: p.y };
   else if (tool === "rect") draft = { t: "rect", x0: p.x, y0: p.y, x1: p.x, y1: p.y };
   else if (tool === "line") {
     if (!draft) draft = { t: "line", pts: [], cur: p };
@@ -768,7 +771,7 @@ addEventListener("mousemove", e => {
 const mm = {};
 addEventListener("mouseup", () => {
   if (drag) { drag = null; canvas.style.cursor = "grab"; rebuild(); save(); }
-  if (mode === "edit" && draft && ["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "parachute", "mask", "block", "plane"].includes(draft.t)) {
+  if (mode === "edit" && draft && ["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "parachute", "goal", "mask", "block", "plane"].includes(draft.t)) {
     const d = draft, dx = d.x1 - d.x0, dy = d.y1 - d.y0; draft = null;
     if (d.t === "hotair") commitItem({ t: "hotair", x: Math.round(d.x0), y: Math.round(d.y0), s: Math.max(0.4, Math.min(2.5, Math.round(Math.hypot(dx, dy) / 52 * 20) / 20 || 1)) });
     else if (d.t === "cloud") commitItem({ t: "cloud", seed: d.seed || Math.floor(Math.random() * 1e6), x: Math.round(d.x0), y: Math.round(d.y0), s: Math.max(20, Math.min(160, Math.round(Math.hypot(dx, dy)) || 60)) });
@@ -786,6 +789,7 @@ addEventListener("mouseup", () => {
       commitItem({ t: "ladder", x: Math.round(d.x0 - 23), y: Math.round(dy < 0 ? d.y0 - h : d.y0), w: 46, h });
     } else if (d.t === "ball") commitItem({ t: "ball", x: Math.round(d.x0), y: Math.round(d.y0), r: Math.max(14, Math.min(90, Math.round(Math.hypot(dx, dy)) || 28)) });
     else if (d.t === "parachute") commitItem({ t: "parachute", x: Math.round(d.x0), y: Math.round(d.y0) });
+    else if (d.t === "goal") { Sound.play("tick"); pushUndo(); level.items = level.items.filter(i => i.t !== "goal"); level.items.push({ t: "goal", x: Math.round(d.x0), y: Math.round(d.y0) }); rebuild(); save(); }   // only one goal per level
     else commitItem({ t: "balloon", x: Math.round(d.x0), y: Math.round(d.y0), len: Math.max(60, Math.min(500, Math.round(-dy) || 140)) });
   }
   if (mode === "edit" && draft && draft.t === "rect") {
@@ -1065,6 +1069,50 @@ function drawMarble(d) {
   const p = d.body.position; ctx.fillStyle = `rgba(255,255,255,${0.55 + 0.4 * ((d.marble % 5) / 4)})`;
   ctx.beginPath(); ctx.arc(p.x, p.y, 5.5, 0, 7); ctx.fill();
 }
+// finish flag ("Goal"): pole with a waving black/white chequered flag (white glow like everything in play mode)
+function drawGoal(x, y, cheer) {
+  const t = performance.now() / 1000, H = 100, fw = 58, fh = 36, sp = cheer ? 2 : 1;
+  ctx.save(); ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.shadowColor = "#fff"; ctx.shadowBlur = cheer ? 22 : 12;
+  ctx.strokeStyle = "#fff"; ctx.fillStyle = "#fff"; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - H); ctx.moveTo(x - 13, y); ctx.lineTo(x + 13, y); ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y - H - 4, 4, 0, 7); ctx.fill();
+  const wave = u => Math.sin(t * 4 * sp + u * 3.2) * 3.5 * u;
+  const top = u => ({ x: x + fw * u, y: y - H + wave(u) }), bot = u => ({ x: x + fw * u, y: y - H + fh + wave(u) });
+  const cell = (c, r, cols, rows) => {
+    const u0 = c / cols, u1 = (c + 1) / cols, a0 = top(u0), b0 = bot(u0), a1 = top(u1), b1 = bot(u1), v0 = r / rows, v1 = (r + 1) / rows;
+    const P = (a, b, v) => ({ x: a.x + (b.x - a.x) * v, y: a.y + (b.y - a.y) * v });
+    return [P(a0, b0, v0), P(a1, b1, v0), P(a1, b1, v1), P(a0, b0, v1)];
+  };
+  ctx.shadowBlur = 0; ctx.fillStyle = "#000";
+  const outline = [top(0), top(0.5), top(1), bot(1), bot(0.5), bot(0)];
+  ctx.beginPath(); outline.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#fff";
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 3; r++) if ((c + r) % 2 === 0) { const q = cell(c, r, 4, 3); ctx.beginPath(); q.forEach((pt, i) => (i ? ctx.lineTo(pt.x, pt.y) : ctx.moveTo(pt.x, pt.y))); ctx.closePath(); ctx.fill(); }
+  ctx.shadowBlur = cheer ? 22 : 12; ctx.lineWidth = 2;
+  ctx.beginPath(); outline.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath(); ctx.stroke();
+  ctx.restore();
+}
+function drawConfetti(g, wide) {   // white confetti while the figure celebrates (wide: all over the picture)
+  ctx.save(); ctx.fillStyle = "#fff"; ctx.shadowColor = "#fff"; ctx.shadowBlur = 6;
+  const n = wide ? 140 : 40, spread = wide ? WORLD.w : 320, cx = wide ? WORLD.w / 2 : g.x, top = wide ? -40 : g.y - 230, fall = wide ? WORLD.h + 80 : 300;
+  for (let i = 0; i < n; i++) {
+    const a = (Math.sin(i * 12.9898) * 43758.5453) % 1, b = (Math.sin(i * 78.233) * 12345.678) % 1;
+    const x = cx + (a - 0.5) * spread + Math.sin(goalT * 0.05 + i) * 14, y = top + (((goalT * (1.4 + Math.abs(b))) + Math.abs(a) * 400) % fall);
+    ctx.save(); ctx.translate(x, y); ctx.rotate(goalT * 0.1 + i); ctx.fillRect(-3, -1.5, 6, 3); ctx.restore();
+  }
+  ctx.restore();
+}
+function drawFireworks() {   // mega celebration: white firework bursts
+  ctx.save(); ctx.strokeStyle = "#fff"; ctx.shadowColor = "#fff"; ctx.shadowBlur = 12; ctx.lineCap = "round";
+  for (let k = 0; k < 7; k++) {
+    const T = goalT + k * 13, t = T % 80, seed = Math.floor(T / 80) * 7 + k * 31;
+    const h1 = Math.abs(Math.sin(seed * 12.9898) * 43758.5453) % 1, h2 = Math.abs(Math.sin(seed * 78.233) * 12345.678) % 1;
+    const cx = 160 + h1 * (WORLD.w - 320), cy = 110 + h2 * 380, r = 6 + t * 3.4;
+    ctx.globalAlpha = Math.max(0, 1 - t / 80); ctx.lineWidth = 3;
+    for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2; ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * r * 0.6, cy + Math.sin(a) * r * 0.6); ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); ctx.stroke(); }
+  }
+  ctx.restore();
+}
 function drawItems() {
   drawVisibleShapes();
   if (mode === "play") {   // live objects
@@ -1072,6 +1120,7 @@ function drawItems() {
     for (const c of clouds) drawCloud(c.x, c.it.y, c.it.s, cloudSeed(c.it));
     for (const h of hotairs) drawHotAir(h.it, h.x, h.y);
     for (const c of chutes) if (!c.taken) drawChutePack(c.it.x, c.it.y);
+    for (const it of level.items) if (it.t === "goal") { drawGoal(it.x, it.y, goalT > 0); if (goalT > 0 && !megaParty) drawConfetti(it); }
     for (const c of crates) drawCrate(c.it);
     for (const b of bridges) drawBridge(b.it, b.planks);
     for (const d of dyn) {
@@ -1086,6 +1135,7 @@ function drawItems() {
     else if (it.t === "ball") drawBall(it.x, it.y, it.r, 0);
     else if (it.t === "hotair") drawHotAir(it, it.x, it.y);
     else if (it.t === "parachute") drawChutePack(it.x, it.y);
+    else if (it.t === "goal") drawGoal(it.x, it.y, false);
     else if (it.t === "block") drawBlock(it.x, it.y, it.r, 0);
     else if (it.t === "plane") drawPlane(it.x, it.y, it.s || 1, it.dir || 1, 0, 0);
     else if (it.t === "mask") drawMaskZone(it.x, it.y, it.w, it.h);
@@ -1094,11 +1144,12 @@ function drawItems() {
     else if (it.t === "bridge") drawBridge(it, null);
     else drawBalloon(it.x, it.y, { x: it.x, y: it.y - it.len }, true, it.r || 24);
   }
-  if (mode === "edit" && draft && draft.x0 !== undefined && ["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "parachute", "mask", "block", "plane"].includes(draft.t)) {
+  if (mode === "edit" && draft && draft.x0 !== undefined && ["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "parachute", "goal", "mask", "block", "plane"].includes(draft.t)) {
     ctx.globalAlpha = 0.6;
     const dx = draft.x1 - draft.x0, dy = draft.y1 - draft.y0;
     if (draft.t === "ladder") { const h = Math.max(90, Math.abs(dy)); drawLadder({ x: draft.x0 - 23, y: dy < 0 ? draft.y0 - h : draft.y0, w: 46, h }); }
     else if (draft.t === "parachute") drawChutePack(draft.x0, draft.y0);
+    else if (draft.t === "goal") drawGoal(draft.x0, draft.y0, false);
     else if (draft.t === "plane") drawPlane(draft.x0, draft.y0, Math.max(0.5, Math.min(2, Math.hypot(dx, dy) / 62 || 1)), dx < 0 ? -1 : 1, 0, 0);
     else if (draft.t === "block") drawBlock(draft.x0, draft.y0, Math.max(12, Math.min(60, Math.hypot(dx, dy) / 2 || 18)), 0);
     else if (draft.t === "mask") drawMaskZone(Math.min(draft.x0, draft.x1), Math.min(draft.y0, draft.y1), Math.abs(dx), Math.abs(dy));
@@ -1130,7 +1181,7 @@ function render() {
     ctx.globalAlpha = 1; ctx.lineWidth = 6; ctx.strokeRect(3, 3, WORLD.w - 6, WORLD.h - 6);
     ctx.fillText("Beamer-Kalibrierung – Ecken ziehen", 40, 70);
   } else if (mode === "edit") {
-    if (bgEl) drawCover(bgEl, 1);
+    if (bgEl && showBg) drawCover(bgEl, 0.6);   // edit mode stays black; B shows the background picture
     level.shapes.forEach((s, i) => {
       const hot = tool === "erase" && hover && hit(hover) === i;
       drawShape(s, hot ? "#f55" : "#5df", hot ? "rgba(255,80,80,.3)" : "rgba(80,220,255,.22)");
@@ -1161,6 +1212,7 @@ function render() {
   if (mode !== "keystone") drawBed(false);
   stick.draw(ctx);
   if (mode !== "keystone") drawBed(true);
+  if (mode === "play") drawLevelTitle();
   if (mode === "play") {   // mask zones (e.g. the TV): nothing is projected there - not the figure, not the balloon, nothing
     ctx.fillStyle = "#000";
     for (const it of level.items) if (it.t === "mask") ctx.fillRect(it.x, it.y, it.w, it.h);
@@ -1168,6 +1220,53 @@ function render() {
 }
 
 // ---------------------------------------------------------------- Main loop
+// ---- goal: celebration; then the next saved level (alphabetical order) starts in the bed. After the LAST level: mega celebration, then level 1 again
+let goalT = 0, partyLen = 240, megaParty = false, advancing = false;
+const GOAL_WAIT = 100, MEGA_PARTY = 900;
+const nextUI = { banner: 0 };   // frames left of the big "LEVEL n / N" title
+function endParty() {
+  advancing = true; megaParty = false;
+  const done = ok => { if (!ok) stick.respawn(level.spawn); advancing = false; fellOut = 0; stick.assist = 0; startIntro(); nextUI.banner = 220; Sound.play("respawn"); };   // every level starts asleep in the bed
+  Promise.resolve(window.Levels ? window.Levels.advance() : false).then(done, () => done(false));
+}
+function stepGoal() {
+  const g = level.items.find(i => i.t === "goal");
+  if (!g || advancing) { if (!g) goalT = 0; return; }
+  if (goalT > 0) {
+    if (++goalT >= partyLen + GOAL_WAIT) { goalT = 0; endParty(); }
+    return;
+  }
+  const p = stick.body.position;
+  if (stick.grounded && !stick.seat && !stick.locked() && Math.abs(p.x - g.x) < 46 * stick.k && p.y > g.y - 120 * stick.k && p.y < g.y + 30) {
+    megaParty = !!(window.Levels && window.Levels.isLast());
+    partyLen = megaParty ? MEGA_PARTY : 240;
+    goalT = 1; stick.celebrate(partyLen); Sound.play(megaParty ? "megaFanfare" : "fanfare");
+  }
+}
+// level number (only when a playlist of saved levels exists) and the celebration overlays; drawn before the mask zones: nothing is shown inside them
+function drawLevelTitle() {
+  const info = window.Levels && window.Levels.info();
+  ctx.save(); ctx.fillStyle = "#fff"; ctx.shadowColor = "#fff"; ctx.shadowBlur = 10; ctx.textBaseline = "top";
+  if (info) {
+    ctx.globalAlpha = 0.75; ctx.font = "bold 26px sans-serif"; ctx.fillText(`LEVEL ${info.idx + 1} / ${info.n}`, 22, 18);
+    if (nextUI.banner > 0) {
+      const a = Math.min(1, nextUI.banner / 40, (220 - nextUI.banner) / 30);
+      ctx.globalAlpha = Math.max(0, a); ctx.textAlign = "center"; ctx.font = "bold 140px sans-serif"; ctx.shadowBlur = 30;
+      ctx.fillText(`LEVEL ${info.idx + 1}`, WORLD.w / 2, WORLD.h / 2 - 110);
+      ctx.font = "bold 44px sans-serif"; ctx.fillText(info.name, WORLD.w / 2, WORLD.h / 2 + 50);
+    }
+  }
+  if (nextUI.banner > 0) nextUI.banner--;
+  ctx.restore();
+  if (megaParty && goalT > 0) {
+    drawFireworks(); drawConfetti(null, true);
+    ctx.save(); ctx.fillStyle = "#fff"; ctx.shadowColor = "#fff"; ctx.shadowBlur = 30; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.globalAlpha = Math.min(1, goalT / 60) * (0.8 + 0.2 * Math.sin(goalT * 0.15));
+    ctx.font = "bold 120px sans-serif"; ctx.fillText("ALL LEVELS DONE!", WORLD.w / 2, WORLD.h / 2 - 40);
+    ctx.font = "bold 46px sans-serif"; ctx.fillText("you finished every level", WORLD.w / 2, WORLD.h / 2 + 50);
+    ctx.restore();
+  }
+}
 let last = performance.now(), acc = 0, padTxt = "", pendingJump = false, fellOut = 0, fallAt = null;
 function frame(now) {
   acc += Math.min(100, now - last); last = now;
@@ -1175,7 +1274,7 @@ function frame(now) {
   if (inp.anyPress) Sound.unlock();   // (a gamepad press only counts as a gesture in some browsers)
   if (inp.jump) pendingJump = true;   // a frame can run without a physics step (120 Hz displays): don't lose the press
   if (inp.menu) setMode(mode === "edit" ? "play" : "edit");
-  if (inp.respawn) { fellOut = 0; stick.assist = 0; stick.respawn(level.spawn); Sound.play("respawn"); }
+  if (inp.respawn) { goalT = 0; megaParty = false; fellOut = 0; stick.assist = 0; stick.respawn(level.spawn); Sound.play("respawn"); }
   const txt = inp.usingPad ? "🎮 " + inp.padName.replace(/\(.*?\)/g, "").slice(0, 40) : "no controller - press a button on the Xbox controller";
   if (txt !== padTxt) { padTxt = txt; $("pad").textContent = txt; }
   while (acc >= STEP) {
@@ -1193,6 +1292,7 @@ function frame(now) {
       stick.fixPenetration();
       carryGuard();
       stick.limbs(inp);
+      stepGoal();
       const p = stick.body.position;
       // fell out of the picture: scream, fade away, then respawn with a happy "yip"
       // (while the rescue climb is running the figure may hang below the picture edge: much bigger margin,
@@ -1221,7 +1321,10 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+window.BeamerApp = {   // for levels.js (named levels, level sequence)
+  get level() { return level; }, rebuild, pushUndo, save, loadBg, applyScale, startIntro, nextUI,
+};
 setTool("rect");
 setMode("play");
-load().then(() => { startIntro(); requestAnimationFrame(frame); });
+load().then(() => { nextUI.banner = 220; startIntro(); requestAnimationFrame(frame); });
 })();

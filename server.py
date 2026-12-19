@@ -9,6 +9,8 @@ Start:  python3 server.py   ->  http://localhost:8000
 """
 import json
 import mimetypes
+import re
+import shutil
 import os
 import subprocess
 import sys
@@ -16,12 +18,14 @@ import time
 import webbrowser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 DATA = ROOT / "data"
 LEVEL = DATA / "level.json"
+LEVELS = DATA / "levels"          # named, saved levels (+ their background copy)
+NAME_RE = re.compile(r"^[\w][\w .-]{0,39}$")
 MAX_UPLOAD = 300 * 1024 * 1024  # 300 MB (Videos)
 
 EXT_BY_TYPE = {
@@ -83,12 +87,68 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/level":
             level = json.loads(LEVEL.read_text()) if LEVEL.exists() else DEFAULT_LEVEL
             return self._json(level)
+        if path == "/favicon.ico":
+            self.send_response(204)
+            return self.end_headers()
+        if path == "/api/levels":
+            return self._json(self._list_levels())
+        if path == "/api/levels/load":
+            return self._load_named(parse_qs(urlparse(self.path).query).get("name", [""])[0])
         if path.startswith("/data/"):
             f = (DATA / path[len("/data/"):]).resolve()
             if DATA.resolve() in f.parents and f.is_file():
                 return self._serve_file(f)
             return self.send_error(404)
         return super().do_GET()
+
+    # --- saved levels ------------------------------------------------------
+    def _list_levels(self):
+        out = []
+        for f in sorted(LEVELS.glob("*.json"), key=lambda p: -p.stat().st_mtime):
+            try:
+                d = json.loads(f.read_text())
+                out.append({"name": f.stem, "shapes": len(d.get("shapes", [])), "items": len(d.get("items", [])), "mtime": f.stat().st_mtime})
+            except (OSError, ValueError):
+                pass
+        return out
+
+    def _named(self, name):
+        if not NAME_RE.match(name or "") or ".." in name:
+            raise ValueError("Invalid level name (letters, digits, space, - _ . ; max 40)")
+        return LEVELS / f"{name}.json"
+
+    def _save_named(self, name, level):
+        f = self._named(name)
+        LEVELS.mkdir(parents=True, exist_ok=True)
+        data = {k: level.get(k) for k in ("shapes", "items", "spawn", "scale") if k in level}
+        for old in LEVELS.glob(f"{name}.bg.*"):
+            old.unlink()
+        bg = level.get("bg")
+        if bg and bg.get("url", "").startswith("/data/background."):
+            src = DATA / bg["url"][len("/data/"):]
+            if src.is_file():
+                shutil.copyfile(src, LEVELS / f"{name}.bg{src.suffix}")
+                data["bg"] = {"type": bg["type"], "ext": src.suffix}
+        f.write_text(json.dumps(data, indent=1))
+
+    def _load_named(self, name):
+        try:
+            f = self._named(name)
+            if not f.is_file():
+                return self._json({"error": "Level not found"}, 404)
+            data = json.loads(f.read_text())
+            bg = data.pop("bg", None)
+            data["bg"] = None
+            if bg:
+                src = LEVELS / f"{name}.bg{bg['ext']}"
+                if src.is_file() and re.fullmatch(r"\.\w{2,5}", bg["ext"]):
+                    for old in DATA.glob("background.*"):
+                        old.unlink()
+                    shutil.copyfile(src, DATA / f"background{bg['ext']}")
+                    data["bg"] = {"type": bg["type"], "url": f"/data/background{bg['ext']}"}
+            return self._json(data)
+        except Exception as e:  # noqa: BLE001
+            return self._json({"error": str(e)}, 400)
 
     def _serve_file(self, f: Path):
         """Serve a file with Range support (Safari needs it for <video>)."""
@@ -123,6 +183,10 @@ class Handler(SimpleHTTPRequestHandler):
                 self._backup_level()
                 LEVEL.write_text(json.dumps(level, indent=1))
                 return self._json({"ok": True})
+            if path == "/api/levels/save":
+                body = json.loads(self._body())
+                self._save_named(str(body.get("name", "")), body.get("level") or {})
+                return self._json({"ok": True})
             if path == "/api/background":
                 ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip()
                 ext = EXT_BY_TYPE.get(ctype)
@@ -136,10 +200,21 @@ class Handler(SimpleHTTPRequestHandler):
                 kind = "video" if ctype.startswith("video/") else "image"
                 return self._json({"ok": True, "bg": {"type": kind, "url": f"/data/{name}"}})
         except Exception as e:  # noqa: BLE001
-            return self._json({"error": str(e)}, 400)
+            import traceback
+            sys.stderr.write("[api] ERROR " + traceback.format_exc())
+            return self._json({"error": f"{type(e).__name__}: {e}"}, 400)
         self.send_error(404)
 
     def do_DELETE(self):
+        if urlparse(self.path).path == "/api/levels":
+            try:
+                f = self._named(parse_qs(urlparse(self.path).query).get("name", [""])[0])
+                f.unlink(missing_ok=True)
+                for old in LEVELS.glob(f"{f.stem}.bg.*"):
+                    old.unlink()
+                return self._json({"ok": True})
+            except Exception as e:  # noqa: BLE001
+                return self._json({"error": str(e)}, 400)
         if urlparse(self.path).path == "/api/background":
             for old in DATA.glob("background.*"):
                 old.unlink()
@@ -147,7 +222,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(404)
 
     def log_message(self, fmt, *args):
-        if "/api/" in (args[0] if args else ""):
+        if "/api/" in str(args[0] if args else ""):
             sys.stderr.write("[api] " + fmt % args + "\n")
 
 

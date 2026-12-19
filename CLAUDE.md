@@ -23,7 +23,7 @@ A cute white stickman, controlled with an Xbox controller, walks/climbs over the
 
 ## Structure
 - `static/stickman.js` figure physics/animation (`update`, `limbs`, `draw`, `pickStep`, mantle, sleep), `static/app.js` level/items/tools/rendering, `static/input.js` keyboard/mouse/gamepad, `static/sound.js` SFX, `static/game.html` + `style.css` UI, `static/index.html` outer shell.
-- Items: ladder `D`, ball `O`, balloon `G`, crate `C`, bridge `P`, cloud `W`, hot air `J`, parachute `U`, building block `T` (dynamic, inertia Infinity, carried/dropped with RT, stackable), biplane `I` (RT near it = board; `stick.seat`, app.js `stepPlanes`; A = jump out), mask zone `Z` (black rect drawn last in play mode, over everything incl. the figure); shapes: rect `R`, line `L`; `V` visibility, `M` move, `S` spawn, `X` erase. Tab = edit mode.
+- Items: ladder `D`, ball `O`, balloon `G`, crate `C`, bridge `P`, cloud `W`, hot air `J`, parachute `U`, building block `T` (dynamic, inertia Infinity, carried/dropped with RT, stackable), biplane `I` (RT near it = board; `stick.seat`, app.js `stepPlanes`; A = jump out), goal flag `E` (one per level; reaching it = celebration, then `Levels.advance()` in levels.js loads the next saved level alphabetically, the last one triggers the mega celebration in app.js `stepGoal`), mask zone `Z` (black rect drawn last in play mode, over everything incl. the figure); shapes: rect `R`, line `L`; `V` visibility, `M` move, `S` spawn, `X` erase. Tab = edit mode.
 - Physics is fixed 60 Hz; collision categories: figure 0x0002, planks 0x0004, balls/marbles 0x0008, basket 0x0010.
 - macOS: `sed -i` needs `''`; prefer Python for multi-line edits.
 - Nothing floats: blocks are dynamic; a marble crate placed in mid-air drops (at build time, runtime copy) onto the next static surface.
@@ -32,3 +32,6 @@ A cute white stickman, controlled with an Xbox controller, walks/climbs over the
 - Death/fall screams: the voice runs through its own hard compressor (ceiling) + a global limiter on the master in `sound.js`, so no flavour/pitch can jump out of the mix. If still too loud, lower the make-up gain `mk.gain` in `screamStart` (not the per-flavour gains).
 - A carried block must not pass through lines/walls/other blocks: `carryGuard()` in app.js puts the figure back to its last free spot.
 - Object sounds (sound.js FX clink/bounce/tok/boop/balloonFree/squeak/creak/burner + Sound.roll) are driven by Matter collisionStart and stepItems in app.js; keep them quiet.
+- Named levels: `static/levels.js` (save/load/delete UI, playlist, `window.Levels`) + `/api/levels*` in server.py, files in `data/levels/` (+ background copy). app.js exposes `window.BeamerApp` for it. Every level start (page load and after the goal) is `startIntro()` = asleep in the bed.
+- Edit mode keeps the black background (`B` shows the picture faintly).
+- AI level building was tried and dropped (not reliably accurate); code only in branch `feature/ai-level-generator`. Do not re-add it to main.

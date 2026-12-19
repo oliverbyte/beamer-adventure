@@ -38,6 +38,7 @@
       <button data-tool="bridge">≈ Rope bridge <kbd>P</kbd></button>
       <button data-tool="cloud">☁ Cloud <kbd>W</kbd></button>
       <button data-tool="hotair">🎈 Hot air balloon <kbd>J</kbd></button>
+      <button data-tool="goal">⚑ Goal flag <kbd>E</kbd></button>
       <button data-tool="parachute">🪂 Parachute <kbd>U</kbd></button>
       <button data-tool="block">▢ Building block <kbd>T</kbd></button>
       <button data-tool="plane">✈ Biplane <kbd>I</kbd></button>
@@ -47,8 +48,19 @@
       <button id="undoBtn" title="Cmd+Z">↶ Undo</button> <button id="redoBtn" title="Cmd+Shift+Z">↷ Redo</button>
       <button data-tool="erase">✕ Erase <kbd>X</kbd></button>
     </div>
-    <p class="hint">Draw over the TV, sideboard, lamp &hellip; anything the figure should walk on or climb.
+    <div class="row" id="lvlsec" hidden>
+      <b class="sub">💾 Levels (played in alphabetical order, e.g. 01 …, 02 …)</b>
+      <input id="lvlname" type="text" placeholder="name">
+      <button id="btn-lvl-save">Save</button>
+      <select id="lvlsel"></select>
+      <button id="btn-lvl-load">Load</button>
+      <button id="btn-lvl-del" title="Delete the selected saved level">🗑</button>
+    </div>
+    <p class="hint" id="lvlstatus"></p>
+    <details><summary class="hint">Help for the tools</summary>
+        <p class="hint">Draw over the TV, sideboard, lamp &hellip; anything the figure should walk on or climb. Goal flag: one per level - reach it and the next saved level starts.
       Move: drag a shape, a line point or a rectangle corner. Ladder: drag down/up. Hot air balloon: click = basket floor, drag = size. Cloud: click, drag = size. Crate: drag a box. Bridge: drag from one anchor to the other. Ball: click, drag = size. Balloon: click where it is tied, drag up = string length. Line: clicks add points, <kbd>Enter</kbd>/double-click finishes. <kbd>⌘Z</kbd> undoes.</p>
+    </details>
   </div>
   <div id="help"></div>
 </div>
@@ -60,5 +72,6 @@
 <script src="sound.js"></script>
 <script src="stickman.js"></script>
 <script src="app.js"></script>
+<script src="levels.js"></script>
 </body>
 </html>
