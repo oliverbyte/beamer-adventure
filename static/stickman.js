@@ -447,6 +447,8 @@ class Stickman {
       const bd = this.nearBed(); this.lieDown(bd); this.sleep.calm = false;   // B at the bed: lie down and sleep
     } else if (press && ok && this.nearPlane && this.nearPlane()) {
       this.boardPlane(this.nearPlane());   // RT at a parked biplane: climb in
+    } else if (press && ok && this.nearBoat && this.nearBoat()) {
+      this.boardPlane(this.nearBoat());   // RT at a row boat: climb in (same seat logic; RT again gets you out)
     } else if (press && ok) {
       // only one thing can be carried (parachute OR trumpet): picking up another drops the old one right here, for anyone to take
       if (!this.chuteWorn && this.takeChute && this.takeChute()) { this.dropHeld("horn"); this.chuteWorn = true; this.snd("grab"); }   // found a parachute: put it on

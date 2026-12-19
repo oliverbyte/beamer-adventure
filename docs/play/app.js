@@ -16,6 +16,16 @@ function wire(st) {   // everything a figure needs from the world; the same for 
     const r = st.w(st.loc.ref), S = st.k;
     return planes.find(p => p.onGround && !players().some(o => o !== st && o.seat && o.seat.pl === p) && Math.abs(p.x - r.x) < 70 * p.s && Math.abs(p.y - r.y - st.STAND) < 30 * S) || null;
   };
+  st.nearBoat = () => {   // RT next to a row boat: climb in (up to 3 seats)
+    const r = st.w(st.loc.ref), S = st.k;
+    for (const bt of boats) {
+      const g = boatGeo(bt.it), b = bt.body.position, taken = players().filter(o => o !== st && o.seat && o.seat.pl.bt === bt).map(o => o.seat.pl.slot);
+      const slot = [1, 0, 2].find(k => !taken.includes(k));
+      if (slot !== undefined && Math.abs(b.x - r.x) < g.hw + 36 * S && Math.abs(b.y - g.hh - (r.y + st.STAND)) < 45 * S)
+        return { bt, slot, onGround: true, get vx() { return bt.body.velocity.x; }, seatPos: S2 => ({ x: bt.body.position.x + (slot - 1) * 34 * g.s - bt.dir * 4, y: bt.body.position.y - g.hh - 26 * S2 + (bt.bob || 0), dir: bt.dir }) };
+    }
+    return null;
+  };
   st.takeChute = () => {   // RT near a lying parachute: put it on
     const r = st.w(st.loc.ref), S = st.k;
     const c = chutes.find(c => !c.taken && Math.abs(c.x - r.x) < 40 * S && Math.abs(c.y - r.y) < 70 * S);
@@ -288,7 +298,7 @@ function buildBoat(it) {
   const body = Bodies.rectangle(it.x, it.y - g.hh, 2 * g.hw, 2 * g.hh, { friction: 0.8, frictionStatic: 1, restitution: 0, frictionAir: 0.01, density: 0.0015, inertia: Infinity, label: "boat", collisionFilter: DYN });
   const px = Bodies.rectangle(it.x, it.y - g.hh, 2 * g.hw, 2 * g.hh, { isStatic: true, label: "waterproxy", collisionFilter: { category: 0x0080, mask: WATER_CAT } });
   Composite.add(engine.world, [body, px]); solids.push(body);
-  boats.push({ it, body, px, phase: 0, row: 0, riders: [], wet: false });
+  boats.push({ it, body, px, phase: 0, row: 0, riders: [], wet: false, dir: 1 });
 }
 function stepBoats() {
   for (const bt of boats) {
@@ -299,11 +309,13 @@ function stepBoats() {
       const q = w.b.position;
       if (Math.abs(q.x - p.x) < g.hw + 12 && q.y > p.y + g.hh - 12 && q.y < p.y + g.hh + 8) { n++; sv += w.b.velocity.x; }
     }
-    const riders = players().filter(st => st.grounded && !st.seat && Math.abs(st.body.position.x - p.x) < g.hw && st.body.position.y < p.y && st.body.position.y > p.y - 100 * st.k);
+    const standing = players().filter(st => st.grounded && !st.seat && Math.abs(st.body.position.x - p.x) < g.hw && st.body.position.y < p.y && st.body.position.y > p.y - 100 * st.k);
+    const seated = players().filter(st => st.seat && st.seat.pl.bt === bt), riders = seated.concat(standing);
     bt.riders = riders; bt.wetT = n >= 3 ? 25 : Math.max(0, (bt.wetT || 0) - 1); bt.wet = bt.wetT > 0;   // (a little hysteresis: no flicker between walking and rowing)
-    if (Math.abs(b.velocity.x) > 0.02) for (const st of riders) Body.translate(st.body, { x: b.velocity.x, y: 0 });   // the riders travel with the boat (they stand still on it)
-    let row = 0; for (const st of riders) row += st.rowX || 0;
-    row = Math.max(-1, Math.min(1, row));
+    if (Math.abs(b.velocity.x) > 0.02) for (const st of standing) Body.translate(st.body, { x: b.velocity.x, y: 0 });   // the riders travel with the boat (they stand still on it)
+    let row = 0; for (const st of seated) row += st.seat.inp && st.seat.inp.move ? st.seat.inp.move.x : 0;   // the seated figures row with the left stick
+    row = Math.max(-1, Math.min(1, Math.abs(row) < 0.15 ? 0 : row));
+    if (row) bt.dir = row > 0 ? 1 : -1;
     const wet = Math.min(1, n / 8);
     Body.applyForce(b, p, { x: 0, y: -b.mass * 0.0012 * (1 + 0.6 * riders.length) * Math.min(1.4, n / 10) });
     let vx = b.velocity.x, vy = b.velocity.y;
@@ -739,7 +751,7 @@ addEventListener("resize", layout);
 
 // ---------------------------------------------------------------- Modes
 const HELP = {
-  play: "Left stick: walk (press it: run) / swing · Right stick: reach hands\nA: jump · RT = action: hold to grab a line / ladder / balloon string (in the air or hanging, release to let go) · tap: crouch + pick up a marble, tap again: drop it · tap at the bed: lie down · tap near a parachute: put it on (RT again: put it down), RB in mid-air: open / close it · tap near a trumpet: pick it up (one thing at a time, the old one drops), RT again: put it down, RB: play (right stick = note) · Y: back to start · 2 controllers = 2 player race (player 2 has long hair; first at the flag wins the level) · reach the finish flag (bottom right): cheering, then the next saved level starts in the bed · Start button: edit mode\n(Keyboard: WASD, Space, C = action like RT, hold a mouse button = grab) · R: reload page",
+  play: "Left stick: walk (press it: run) / swing · Right stick: reach hands\nA: jump · RT = action: hold to grab a line / ladder / balloon string (in the air or hanging, release to let go) · tap: crouch + pick up a marble, tap again: drop it · tap at the bed: lie down · tap near a parachute: put it on (RT again: put it down), RB in mid-air: open / close it · tap next to a row boat: climb in (left stick rows on water, RT again: get out) · tap near a trumpet: pick it up (one thing at a time, the old one drops), RT again: put it down, RB: play (right stick = note) · Y: back to start · 2 controllers = 2 player race (player 2 has long hair; first at the flag wins the level) · reach the finish flag (bottom right): cheering, then the next saved level starts in the bed · Start button: edit mode\n(Keyboard: WASD, Space, C = action like RT, hold a mouse button = grab) · R: reload page",
   edit: "Draw the surfaces the figure may walk on and climb.\nRight click = erase · Cmd+Z = undo, Cmd+Shift+Z = redo · B = show the background picture (edit mode stays black) · Tab/Start = back to play · K = calibrate projector · Shift+R = reload page",
   keystone: "Drag the four corners until the image fits the wall.\nK = done",
 };
@@ -1666,9 +1678,6 @@ function frame(now) {
             Object.assign(i, st.assistInput()); i.run = false; i.hasAim = false;
           }
         }
-        st.rowX = 0;   // on a boat that floats: the left stick rows instead of walking
-        const rb = boats.find(bt => bt.wet && bt.riders.includes(st));
-        if (rb && i.move) { st.rowX = i.move.x; i.move = { x: 0, y: i.move.y }; }
         st.update(i);
       }
       stepItems();
