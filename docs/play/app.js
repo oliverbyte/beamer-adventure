@@ -405,13 +405,16 @@ function stepBoats() {
     const full = 2.5 * g.s, wgt = b.mass * 0.0012 * (1 + 0.6 * standing.length);   // per segment: a trace of water ~0.9 of its share of the weight, a real water layer more than that
     // On water the hull floats on a thin film just above the ground: a spring/damper per segment keeps ~6 px of clearance (so it glides, never drags,
     // never rises higher). Where a segment hangs over an edge there is no ground / water under it: that end loses its support and the engine tips the boat.
+    const anyTop = Math.min(...topLy);
+    let tipM = 0;   // moment of the hull part that hangs over an edge (no ground / water under it)
     for (let k = 0; k < SEG && bt.wet; k++) {
       const off = (k + 0.5) * segW - g.hw;
       let gap = -1;
       for (let dd = 0; dd <= 34 && gap < 0; dd += 2) if (Query.point(solids, { x: p.x + off * ca - (g.hh + dd) * sa, y: p.y + off * sa + (g.hh + dd) * ca }).some(q => q.isStatic && q.label === "solid")) gap = dd;
-      if (gap < 0) continue;
+      if (gap < 0) { tipM += (k + 0.5) / SEG * 2 - 1; continue; }
       // follow the real water surface under this segment: too high above it = sink, below it = rise (so it never floats higher than the water stands)
-      const d = topLy[k] > 1e8 ? -99 : g.hh - topLy[k];   // > 0: the hull bottom is under the surface
+      const top = topLy[k] < 1e8 ? topLy[k] : anyTop;   // a segment without a drop of its own uses the water level of the rest (a little water is enough to drive)
+      const d = top > 1e8 ? -99 : g.hh - top;   // > 0: the hull bottom is under the surface
       const f = d < -2 ? 0.8 : d > 2 ? 1.08 : 0.99;
       Body.applyForce(b, { x: p.x + off * ca, y: p.y + off * sa }, { x: 0, y: -wgt / SEG * f });
     }
@@ -429,7 +432,8 @@ function stepBoats() {
     // the tipping itself is real physics (uneven lift + gravity); a keel-like stabiliser only rights it firmly while it is in the air, so it lands flat
     const air = n === 0 && Math.abs(b.velocity.y) > 0.3;
     let av = b.angularVelocity * (air ? 0.88 : 0.97) - (air ? 0.007 : 0) * b.angle;
-    if (Math.abs(b.angle) > 0.4) { Body.setAngle(b, Math.sign(b.angle) * 0.4); av = 0; }
+    if (!air && tipM) av += Math.max(-0.02, Math.min(0.02, tipM * 0.006));   // the overhanging end drops faster and steeper
+    if (Math.abs(b.angle) > 0.8) { Body.setAngle(b, Math.sign(b.angle) * 0.8); av = 0; }
     Body.setAngularVelocity(b, av);
     Body.setPosition(bt.px, { x: p.x + 3.5 * sa, y: p.y - 3.5 * ca }); Body.setAngle(bt.px, b.angle);   // (7 px gap under the hull: the water flows / lies under it)
     // nobody may end up under / inside the hull (respawn at a spawn point under it, the boat coming back onto a figure): put them on the deck
