@@ -425,9 +425,14 @@ function stepBoats() {
     row = Math.max(-1, Math.min(1, Math.abs(row) < 0.15 ? 0 : row));
     if (row) bt.dir = row > 0 ? 1 : -1;
     b.friction = bt.wet ? 0.02 : 0.5; b.frictionStatic = bt.wet ? 0.02 : 0.6;   // on (even a little) water the hull glides over the floor
-    const full = 2.5 * g.s, wgt = b.mass * 0.0012 * (1 + 0.6 * standing.length);   // per segment: a trace of water ~0.9 of its share of the weight, a real water layer more than that
+    const full = 2.5 * g.s, wgt = b.mass * 0.0012 * (1 + 0.6 * riders.length);   // per segment: a trace of water ~0.9 of its share of the weight, a real water layer more than that
     // On water the hull floats on a thin film just above the ground: a spring/damper per segment keeps ~6 px of clearance (so it glides, never drags,
     // never rises higher). Where a segment hangs over an edge there is no ground / water under it: that end loses its support and the engine tips the boat.
+    // the seated riders have no body of their own: their weight pushes down on the hull where they sit, so two people over an edge tip it early
+    for (const st of seated) {
+      const sp = st.seat.pl.seatPos(st.k);
+      Body.applyForce(b, { x: sp.x, y: sp.y }, { x: 0, y: b.mass * 0.0012 * 0.6 });
+    }
     const anyTop = Math.min(...topLy);
     let tipM = 0;   // moment of the hull part that hangs over an edge (no ground / water under it)
     for (let k = 0; k < SEG && bt.wet; k++) {
@@ -455,7 +460,7 @@ function stepBoats() {
     // the tipping itself is real physics (uneven lift + gravity); a keel-like stabiliser only rights it firmly while it is in the air, so it lands flat
     const air = n === 0 && Math.abs(b.velocity.y) > 0.3;
     let av = b.angularVelocity * (air ? 0.88 : 0.97) - (air ? 0.007 : 0) * b.angle;
-    if (!air && tipM) av += Math.max(-0.02, Math.min(0.02, tipM * 0.006));   // the overhanging end drops faster and steeper
+    if (!air && tipM) av += Math.max(-0.03, Math.min(0.03, tipM * 0.006 * (1 + 0.5 * riders.length)));   // the overhanging end drops faster and steeper
     if (Math.abs(b.angle) > 0.8) { Body.setAngle(b, Math.sign(b.angle) * 0.8); av = 0; }
     Body.setAngularVelocity(b, av);
     Body.setPosition(bt.px, { x: p.x + 3.5 * sa, y: p.y - 3.5 * ca }); Body.setAngle(bt.px, b.angle);   // (7 px gap under the hull: the water flows / lies under it)
