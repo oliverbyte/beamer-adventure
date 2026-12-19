@@ -862,7 +862,7 @@ class Stickman {
     ctx.restore();
     if (playing) {
       const p = 1 - this.hornT / 32;
-      ctx.save(); ctx.fillStyle = "#fff"; ctx.globalAlpha = 1 - p; ctx.font = `bold ${16 * S}px sans-serif`; ctx.textAlign = "center";
+      ctx.save(); ctx.fillStyle = "#fff"; ctx.shadowBlur = 0; ctx.globalAlpha = 1 - p; ctx.font = `bold ${16 * S}px sans-serif`; ctx.textAlign = "center";
       ctx.fillText(p < 0.5 ? "♪" : "♫", x + f * (38 * S + p * 36 * S), y - 6 * S - p * 34 * S); ctx.restore();
     }
   }

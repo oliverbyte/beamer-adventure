@@ -1368,7 +1368,7 @@ let goalT = 0, partyLen = 240, megaParty = false, advancing = false;
 const GOAL_WAIT = 100, MEGA_PARTY = 900;
 const nextUI = { banner: 0, preview: 0 };   // frames left of the big "LEVEL n / N" title (preview: shown in edit mode after changing its position)
 function drawBanner(n, alpha) {   // the big level title at its position
-  ctx.save(); ctx.fillStyle = "#fff"; ctx.shadowColor = "#fff"; ctx.shadowBlur = 30; ctx.textBaseline = "top";
+  ctx.save(); ctx.fillStyle = "#fff"; ctx.shadowBlur = 0; ctx.textBaseline = "top";   // (text is flat: no glow / shadow)
   ctx.globalAlpha = Math.max(0, alpha); ctx.textAlign = "center"; ctx.font = "bold 140px sans-serif"; ctx.fillText(`LEVEL ${n}`, titleXY.x, titleXY.y);
   ctx.restore();
 }
@@ -1398,9 +1398,9 @@ function stepGoal() {
 // level number (only when a playlist of saved levels exists) and the celebration overlays; drawn before the mask zones: nothing is shown inside them
 function drawLevelTitle() {
   const info = window.Levels && window.Levels.info();
-  ctx.save(); ctx.fillStyle = "#fff"; ctx.shadowColor = "#fff"; ctx.shadowBlur = 10; ctx.textBaseline = "top";
+  ctx.save(); ctx.fillStyle = "#fff"; ctx.shadowBlur = 0; ctx.textBaseline = "top";
   if (info) {
-    ctx.globalAlpha = 0.75; ctx.font = "bold 26px sans-serif"; ctx.fillText(`LEVEL ${info.idx + 1} / ${info.n}`, 22, 18);
+    ctx.globalAlpha = 1; ctx.font = "bold 56px sans-serif"; ctx.fillText(`LEVEL ${info.idx + 1} / ${info.n}`, 28, 22);
     if (nextUI.banner > 0) drawBanner(info.idx + 1, Math.min(1, nextUI.banner / 40, (220 - nextUI.banner) / 30));
   }
   if (nextUI.banner > 0) nextUI.banner--;
