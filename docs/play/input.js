@@ -53,7 +53,8 @@ const Input = (() => {
     s.grabL = mouse.l || k("ShiftLeft");
     s.grabR = mouse.r || k("ShiftRight") || k("KeyE");
     s.run = k("KeyQ");
-    s.pick = k("KeyC");   // crouch + pick up (keyboard); B on the controller
+    s.pick = k("KeyC");
+    s.blow = k("KeyX");   // play the trumpet (RB on the controller)   // crouch + pick up (keyboard); B on the controller
     s.mouse = mouse;
 
     // Controller
@@ -73,6 +74,7 @@ const Input = (() => {
       s.padActive = s.anyPress || l.m > 0 || r.m > 0;   // the controller is being used right now
       s.pick = s.pick || b(7);   // RT: the universal action button (A stays free for jumping, both can be pressed at once)
       s.run = s.run || b(10);  // left stick pressed
+      s.blow = s.blow || b(5);   // RB: play the trumpet
       if (pressed(0)) s.jump = true;
       if (pressed(3)) s.respawn = true;
       if (pressed(9)) s.menu = true;
@@ -85,7 +87,7 @@ const Input = (() => {
       const l = dz(gp2.axes[0], gp2.axes[1]), r = dz(gp2.axes[2], gp2.axes[3], 0.25);
       s.p2 = {
         move: { x: l.x, y: l.y }, aim: r.m ? r : { x: 0, y: 0, m: 0 }, hasAim: !!r.m, grabL: false, grabR: false,
-        run: b(10), jump: b(0) && !padPrev2[0], respawn: b(3) && !padPrev2[3], pick: b(7),
+        run: b(10), blow: b(5), jump: b(0) && !padPrev2[0], respawn: b(3) && !padPrev2[3], pick: b(7),
         usingPad: true, padName: gp2.id, padActive: gp2.buttons.some(x => x.pressed) || l.m > 0 || r.m > 0, keyActive: false,
         anyPress: gp2.buttons.some(x => x.pressed),
       };
