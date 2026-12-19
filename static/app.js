@@ -2,7 +2,7 @@
 (() => {
 const WORLD = { w: 1600, h: 900 };
 const STEP = 1000 / 60;
-const { Engine, Composite, Bodies, Body, Constraint, Query } = Matter;
+const { Engine, Composite, Bodies, Body, Constraint, Query, Vector } = Matter;
 const $ = id => document.getElementById(id);
 const stage = $("stage"), canvas = $("c"), ctx = canvas.getContext("2d");
 const hud = $("hud"), panel = $("panel"), kslayer = $("kslayer");
@@ -22,7 +22,7 @@ function wire(st) {   // everything a figure needs from the world; the same for 
       const g = boatGeo(bt.it), b = bt.body.position, taken = players().filter(o => o !== st && o.seat && o.seat.pl.bt === bt).map(o => o.seat.pl.slot);
       const slot = [1, 0, 2].find(k => !taken.includes(k));
       if (slot !== undefined && Math.abs(b.x - r.x) < g.hw + 36 * S && Math.abs(b.y - g.hh - (r.y + st.STAND)) < 45 * S)
-        return { bt, slot, onGround: true, get vx() { return bt.body.velocity.x; }, seatPos: S2 => ({ x: bt.body.position.x + (slot - 1) * 34 * g.s - bt.dir * 4, y: bt.body.position.y - g.hh - 26 * S2 + (bt.bob || 0), dir: bt.dir }) };
+        return { bt, slot, onGround: true, get vx() { return bt.body.velocity.x; }, seatPos: S2 => { const o = Vector.rotate({ x: (slot - 1) * 34 * g.s - bt.dir * 4, y: -g.hh - 26 * S2 + (bt.bob || 0) }, bt.body.angle); return { x: bt.body.position.x + o.x, y: bt.body.position.y + o.y, dir: bt.dir }; } };
     }
     return null;
   };
@@ -295,7 +295,7 @@ function drawWater() {
 const boatGeo = it => { const s = it.s || 1; return { s, hw: 62 * s, hh: 9 * s }; };
 function buildBoat(it) {
   const g = boatGeo(it);
-  const body = Bodies.rectangle(it.x, it.y - g.hh, 2 * g.hw, 2 * g.hh, { friction: 0.8, frictionStatic: 1, restitution: 0, frictionAir: 0.01, density: 0.0015, inertia: Infinity, label: "boat", collisionFilter: DYN });
+  const body = Bodies.rectangle(it.x, it.y - g.hh, 2 * g.hw, 2 * g.hh, { friction: 0.8, frictionStatic: 1, restitution: 0, frictionAir: 0.01, density: 0.0015, label: "boat", collisionFilter: DYN });
   const px = Bodies.rectangle(it.x, it.y - g.hh, 2 * g.hw, 2 * g.hh, { isStatic: true, label: "waterproxy", collisionFilter: { category: 0x0080, mask: WATER_CAT } });
   Composite.add(engine.world, [body, px]); solids.push(body);
   boats.push({ it, body, px, phase: 0, row: 0, riders: [], wet: false, dir: 1 });
@@ -327,15 +327,28 @@ function stepBoats() {
     bt.row += (bt.wet ? row : 0) * 0.16; bt.phase += (bt.wet ? Math.abs(row) : 0) * 0.16 + 0.01;
     bt.bob = n > 0 ? Math.sin(windNow * 0.05 + p.x * 0.01) * 1.2 : 0;
     if (p.y > WORLD.h + 80 || p.x < -140 || p.x > WORLD.w + 140) {   // out of the picture: back at its place
-      Body.setPosition(b, { x: bt.it.x, y: bt.it.y - g.hh }); Body.setVelocity(b, { x: 0, y: 0 });
+      Body.setPosition(b, { x: bt.it.x, y: bt.it.y - g.hh }); Body.setAngle(b, 0); Body.setAngularVelocity(b, 0); Body.setVelocity(b, { x: 0, y: 0 });
       sparkles.push({ x: bt.it.x, y: bt.it.y - 30, t: 0 }); Sound.play("pling");
     }
-    Body.setPosition(bt.px, p);
+    // it tips over a cliff edge (when more than half of the hull hangs over), but rights itself (firmly in the air) so it lands flat again
+    let sup = 0; const pts = 5;
+    for (let k = 0; k < pts; k++) {
+      const px2 = p.x + (k / (pts - 1) * 2 - 1) * g.hw * 0.95, py2 = p.y + g.hh + 30;
+      if (Query.point(solids, { x: px2, y: py2 }).some(q => q.isStatic && q.label === "solid") || Query.point(solids, { x: px2, y: p.y + g.hh + 3 }).some(q => q.isStatic && q.label === "solid")) sup |= 1 << k;
+    }
+    const cnt = [0, 1, 2, 3, 4].filter(k => sup & (1 << k)).length, leftSup = [0, 1].filter(k => sup & (1 << k)).length, rightSup = [3, 4].filter(k => sup & (1 << k)).length;
+    const air = cnt === 0;
+    let av = b.angularVelocity - (air ? 0.007 : 0.003) * b.angle - (air ? 0.12 : 0.08) * b.angularVelocity;
+    if (cnt > 0 && cnt <= 2 && Math.abs(leftSup - rightSup) >= 1 && (leftSup === 0 || rightSup === 0)) av += (rightSup === 0 ? 1 : -1) * 0.004;   // the overhanging end dips (leaning forward over the edge)
+    if (cnt >= 3) av -= 0.01 * b.angle;
+    if (Math.abs(b.angle) > 0.3) { Body.setAngle(b, Math.sign(b.angle) * 0.3); av = 0; }
+    Body.setAngularVelocity(b, av);
+    Body.setPosition(bt.px, p); Body.setAngle(bt.px, b.angle);
   }
 }
-function drawBoat(it, x, by, phase, bob) {
+function drawBoat(it, x, by, phase, bob, ang) {
   const g = boatGeo(it), s = g.s, deck = by - 2 * g.hh + (bob || 0), hw = g.hw;
-  ctx.save(); ctx.strokeStyle = "#fff"; ctx.fillStyle = "#000"; ctx.lineWidth = 3; ctx.lineJoin = ctx.lineCap = "round"; ctx.shadowColor = "rgba(255,255,255,.5)"; ctx.shadowBlur = 8;
+  ctx.save(); if (ang) { ctx.translate(x, by - g.hh); ctx.rotate(ang); ctx.translate(-x, -(by - g.hh)); } ctx.strokeStyle = "#fff"; ctx.fillStyle = "#000"; ctx.lineWidth = 3; ctx.lineJoin = ctx.lineCap = "round"; ctx.shadowColor = "rgba(255,255,255,.5)"; ctx.shadowBlur = 8;
   ctx.beginPath(); ctx.moveTo(x - hw - 4 * s, deck - 8 * s); ctx.lineTo(x - hw, deck); ctx.lineTo(x - hw * 0.78, by + (bob || 0)); ctx.lineTo(x + hw * 0.78, by + (bob || 0)); ctx.lineTo(x + hw, deck); ctx.lineTo(x + hw + 4 * s, deck - 8 * s);
   ctx.lineTo(x + hw - 2 * s, deck - 3 * s); ctx.lineTo(x - hw + 2 * s, deck - 3 * s); ctx.closePath(); ctx.fill(); ctx.stroke();
   for (const sd of [-1, 1]) {   // oars swing while rowing
@@ -1478,7 +1491,7 @@ function drawItems() {
     for (const it of level.items) if (it.t === "ladder") drawLadder(it);
     for (const c of clouds) drawCloud(c.x, c.it.y, c.it.s, cloudSeed(c.it));
     for (const it of level.items) if (it.t === "fountain") drawFountain(it);
-    for (const bt of boats) drawBoat(bt.it, bt.body.position.x, bt.body.position.y + boatGeo(bt.it).hh, bt.row, bt.bob);
+    for (const bt of boats) drawBoat(bt.it, bt.body.position.x, bt.body.position.y + boatGeo(bt.it).hh, bt.row, bt.bob, bt.body.angle);
     drawWater();
     for (const h of hotairs) drawHotAir(h.it, h.x, h.y);
     for (const c of chutes) if (!c.taken) drawChutePack(c.x, c.y);
