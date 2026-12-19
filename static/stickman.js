@@ -279,6 +279,20 @@ class Stickman {
     this.pinAt(i, best.q, best.dist);
     return true;
   }
+  // Climbing DOWN: the hand slides down the wall / line / ladder (follows its surface); at the end of the wall it lets go
+  slideDown(i, dy) {
+    const h = this.hands[i], f = this.facing, S = this.k, y = h.pin.y + dy;
+    for (let ox = -6 * S; ox <= 12 * S; ox += 1) {
+      const p0 = { x: h.pin.x + f * ox, y };
+      if (!this.solid(p0)) continue;
+      const q = { x: p0.x, y };
+      for (let n = 0; n < 30 && this.solid(q); n++) q.x -= f;
+      if (this.solid(q) || Math.abs(q.x - h.pin.x) > 8 * S) return false;
+      h.pin.x = q.x; h.pin.y = y;   // (the constraint's pointB is this very object)
+      return true;
+    }
+    return false;
+  }
   // Is this grip on the underside of something (ceiling)? Solid above and to both sides above it.
   // (A wall face has free space on one side, so it does not count.)
   isCeiling(q) {
@@ -675,7 +689,13 @@ class Stickman {
     for (let i = 0; i < 2; i++) {
       const h = this.hands[i];
       // hanging under a ceiling line: pushing up must not pull the body/legs up (looks silly and twists the figure)
-      if (h.pin) h.con.length = clamp(h.con.length + (this.isCeiling(h.pin) ? Math.max(0, mv.y) : mv.y) * 1.8 * S, this.minLen(h.pin, i), this.REACH);
+      if (!h.pin) continue;
+      let dl = (this.isCeiling(h.pin) ? Math.max(0, mv.y) : mv.y) * 1.8 * S;
+      if (wallHang && mv.y > 0.2 && !this.isCeiling(h.pin) && !this.grounded) {   // going down a wall: slide the grips down, keep the arm length
+        if (!this.slideDown(i, mv.y * 1.5 * S)) this.release(i);
+        continue;
+      }
+      h.con.length = clamp(h.con.length + dl, this.minLen(h.pin, i), this.REACH);
     }
     if (this.climbCd > 0) this.climbCd--;
     if (pins && mv.y < -0.4 && this.climbCd === 0 && !pinned.some(h => this.isCeiling(h.pin))) {   // no pulling yourself up through a ceiling

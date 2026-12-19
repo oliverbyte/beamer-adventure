@@ -24,7 +24,7 @@ stick.respawn(mode === "ceiling" ? { x: 600, y: 440 } : { x: 770, y: 600 }); sti
 const mk = (o) => ({ move: { x: 0, y: 0 }, aim: { x: 0, y: 0 }, hasAim: false, grabL: false, grabR: false, jump: false, run: false, pick: false, padActive: true, usingPad: true, keyActive: false, ...o });
 const trace = [];
 for (let f = 0; f < N; f++) {
-  const inp = f < 40 && mode !== 'ceiling' ? mk({}) : f < 80 ? mk({ pick: true, grabL: true, grabR: true, hasAim: true, aim: { x: mode === 'ceiling' ? 0 : 1, y: mode === 'ceiling' ? -1 : 0 } }) : mk({ pick: true, grabL: true, grabR: true, move: { x: +(process.argv[4] || 0), y: mode === 'ceiling' ? 0 : -1 }, run: process.argv[5] === 'run' });
+  const inp = f < 40 && mode !== 'ceiling' ? mk({}) : f < 80 ? mk({ pick: true, grabL: true, grabR: true, hasAim: true, aim: { x: mode === 'ceiling' ? 0 : 1, y: mode === 'ceiling' ? -1 : 0 } }) : mk({ pick: true, grabL: true, grabR: true, move: { x: +(process.argv[4] || 0), y: mode === 'ceiling' ? 0 : (process.env.DOWN && f > 250 ? 1 : -1) }, run: process.argv[5] === 'run' });
   stick.update(inp); Engine.update(engine, 1000 / 60); stick.fixPenetration(); stick.limbs(inp);
   const b = stick.body;
   trace.push({ f, x: b.position.x, y: b.position.y, a: b.angle, vx: b.velocity.x, vy: b.velocity.y, fl: stick.facing, pins: stick.hands.filter(h => h.pin).length, g: stick.grounded, c: stick.hands.map(h => h.pin ? Math.round(h.con.length) + '@' + Math.round(h.pin.y) : '-').join(' '), sh: Math.round(stick.sh(0).y) });
