@@ -386,11 +386,12 @@ function stepBoats() {
     const b = bt.body, p = b.position, g = boatGeo(bt.it);
     // buoyancy per segment of the hull: the water drops that touch the hull's bottom band lift exactly that part, so a hull that hangs
     // over the end of the water (a cliff edge) loses its lift there and the engine tips it forward - and it can never float above the water
-    const SEG = 10, ca = Math.cos(b.angle), sa = Math.sin(b.angle), segW = 2 * g.hw / SEG, cntSeg = new Array(SEG).fill(0);
+    const SEG = 10, ca = Math.cos(b.angle), sa = Math.sin(b.angle), segW = 2 * g.hw / SEG, cntSeg = new Array(SEG).fill(0), topLy = new Array(SEG).fill(1e9);   // topLy: the water surface per segment (hull frame, y down)
     let n = 0;
     for (const w of water) {
       if (w.jet) continue;
       const q = w.b.position, dx = q.x - p.x, dy = q.y - p.y, lx = dx * ca + dy * sa, ly = -dx * sa + dy * ca;
+      if (Math.abs(lx) < g.hw + 8 && ly > g.hh - 14 && ly < g.hh + 40) { const sk = Math.max(0, Math.min(SEG - 1, Math.floor((lx + g.hw) / segW))); topLy[sk] = Math.min(topLy[sk], ly - (w.b.circleRadius || 3)); }
       if (Math.abs(lx) < g.hw + 8 && ly > g.hh - 14 && ly < g.hh + 3) { cntSeg[Math.max(0, Math.min(SEG - 1, Math.floor((lx + g.hw) / segW)))]++; n++; }
     }
     const standing = players().filter(st => st.grounded && !st.seat && Math.abs(st.body.position.x - p.x) < g.hw && st.body.position.y < p.y && st.body.position.y > p.y - 100 * st.k);
@@ -409,7 +410,9 @@ function stepBoats() {
       let gap = -1;
       for (let dd = 0; dd <= 34 && gap < 0; dd += 2) if (Query.point(solids, { x: p.x + off * ca - (g.hh + dd) * sa, y: p.y + off * sa + (g.hh + dd) * ca }).some(q => q.isStatic && q.label === "solid")) gap = dd;
       if (gap < 0) continue;
-      const f = gap > 9 ? 0.85 : gap < 4 ? 1.06 : 0.99;
+      // follow the real water surface under this segment: too high above it = sink, below it = rise (so it never floats higher than the water stands)
+      const d = topLy[k] > 1e8 ? -99 : g.hh - topLy[k];   // > 0: the hull bottom is under the surface
+      const f = d < -2 ? 0.8 : d > 2 ? 1.08 : 0.99;
       Body.applyForce(b, { x: p.x + off * ca, y: p.y + off * sa }, { x: 0, y: -wgt / SEG * f });
     }
     let vx = b.velocity.x, vy = b.velocity.y;
