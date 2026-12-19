@@ -1088,6 +1088,8 @@ function stepPlanes() {
   for (const p of planes) {
     const pst = players().find(st => st.seat && st.seat.pl === p), pilot = !!pst, c = pilot && pst.seat.inp ? pst.seat.inp.move : { x: 0, y: 0 };
     p.t++;
+    if (!pilot && p.hadPilot && !p.onGround) p.crash = true;   // the pilot got out in flight: it falls and then comes back at its original place
+    p.hadPilot = pilot; if (pilot) p.crash = false;
     if (pilot) p.prop += 0.7 + Math.abs(p.vx) * 0.12; else p.prop += Math.max(0, 0.5 - p.t * 0) * (p.onGround ? 0 : 0.5);
     if (pilot) Sound.engine(Math.min(1, Math.hypot(p.vx, p.vy) / 6.5));   // engine drone follows the speed
     if (p.onGround) {
@@ -1113,6 +1115,11 @@ function stepPlanes() {
     if (p.x < -off) { p.x = -off; p.vx = Math.max(0, p.vx); } else if (p.x > WORLD.w + off) { p.x = WORLD.w + off; p.vx = Math.min(0, p.vx); }
     if (Math.abs(p.vx) > 0.5) p.dir = Math.sign(p.vx);
     p.tilt += ((p.onGround ? 0 : Math.max(-0.5, Math.min(0.5, p.vy * 0.12))) - p.tilt) * 0.1;
+    if (p.crash && !pilot && p.onGround) {   // landed: back to where it was placed, with a ping and a sparkle
+      p.crash = false; p.x = p.it.x; p.y = p.it.y; p.vx = p.vy = 0; p.dir = p.it.dir || 1; p.tilt = 0; p.onGround = true;
+      if (!planeSupport(p)) { p.onGround = false; p.vy = 1; }
+      sparkles.push({ x: p.x + 14 * p.s, y: p.y - 30 * p.s, t: 0 }); Sound.play("pling");
+    }
   }
 }
 // sparkles where an item comes back

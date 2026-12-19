@@ -537,7 +537,7 @@ class Stickman {
     const pos = pl.seatPos(S);
     this.facing = pos.dir;
     this.placeRef(pos.x, pos.y, 0);
-    if (inp.jump || (press && pl.onGround)) {   // A: jump out (also in mid-air - open the parachute with RB); RT on the ground: climb out
+    if (inp.jump || press) {   // A: jump out (also in mid-air - open the parachute with RB); RT: get out at any time (in flight the plane falls and comes back at its place)
       const air = !pl.onGround;
       this.leaveSeat(pl.vx * 0.9, inp.jump ? -7 * Math.sqrt(S) : air ? 0 : -2);
       this.snd(inp.jump ? "jump" : "grab", 0.7);
