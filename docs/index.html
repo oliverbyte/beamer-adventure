@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Beamer Adventure – a stickman that lives in your living room</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="A cute white stickman, controlled with an Xbox controller, walks, climbs and flies over your real living room - projected by a beamer. Free toy, no goals.">
+<meta property="og:title" content="Beamer Adventure">
+<meta property="og:description" content="A stickman that lives in your living room. Projected by a beamer, played with an Xbox controller.">
+<meta property="og:image" content="https://oliverbyte.github.io/beamer-adventure/screenshot.png">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230b0d12'/><circle cx='32' cy='18' r='8' fill='none' stroke='white' stroke-width='4'/><path d='M32 26v18M32 32l-10 8M32 32l10 8M32 44l-8 12M32 44l8 12' stroke='white' stroke-width='4' stroke-linecap='round' fill='none'/></svg>">
+<style>
+  :root { --bg:#07080c; --card:rgba(255,255,255,.04); --line:rgba(255,255,255,.1); --txt:#e9ecf3; --mut:#8e96a8; --acc:#7cf5d4; --acc2:#8aa7ff; }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:16px/1.6 ui-sans-serif,-apple-system,"SF Pro Text","Segoe UI",Roboto,sans-serif; overflow-x:hidden; }
+  a { color:inherit; }
+  .glow { position:fixed; inset:-20% -10% auto -10%; height:80vh; pointer-events:none; z-index:0;
+    background: radial-gradient(600px 300px at 20% 20%, rgba(124,245,212,.16), transparent 70%), radial-gradient(700px 360px at 85% 10%, rgba(138,167,255,.16), transparent 70%);
+    animation: drift 14s ease-in-out infinite alternate; }
+  @keyframes drift { to { transform: translate3d(2%, 4%, 0) scale(1.06); } }
+  .wrap { position:relative; z-index:1; max-width:1120px; margin:0 auto; padding:0 24px; }
+  nav { display:flex; align-items:center; justify-content:space-between; padding:22px 0; }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:700; letter-spacing:.2px; text-decoration:none; }
+  .brand svg { width:30px; height:30px; }
+  nav .links { display:flex; gap:22px; color:var(--mut); font-size:14px; }
+  nav .links a { text-decoration:none; transition:color .2s; } nav .links a:hover { color:#fff; }
+  .hero { text-align:center; padding:56px 0 30px; }
+  .pill { display:inline-block; font-size:12px; letter-spacing:.14em; text-transform:uppercase; padding:6px 14px; border:1px solid var(--line); border-radius:99px; color:var(--acc); background:rgba(124,245,212,.06); }
+  h1 { font-size:clamp(40px,7vw,78px); line-height:1.04; margin:22px 0 18px; letter-spacing:-.03em; font-weight:800;
+    background:linear-gradient(120deg,#fff 20%,var(--acc) 55%,var(--acc2)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .lead { max-width:680px; margin:0 auto 34px; font-size:clamp(17px,2.2vw,21px); color:var(--mut); }
+  .cta { display:flex; gap:14px; justify-content:center; flex-wrap:wrap; }
+  .btn { display:inline-flex; align-items:center; gap:10px; padding:14px 26px; border-radius:14px; font-weight:650; text-decoration:none; transition:transform .2s, box-shadow .2s, background .2s; border:1px solid var(--line); }
+  .btn.primary { background:linear-gradient(120deg,var(--acc),#6fd6ff); color:#04130f; border:0; box-shadow:0 10px 40px -10px rgba(124,245,212,.6); }
+  .btn.primary:hover { transform:translateY(-2px); box-shadow:0 16px 50px -10px rgba(124,245,212,.8); }
+  .btn.ghost { background:var(--card); backdrop-filter:blur(8px); } .btn.ghost:hover { background:rgba(255,255,255,.09); transform:translateY(-2px); }
+  .shot { margin:54px auto 0; max-width:1000px; position:relative; border-radius:22px; padding:10px; background:linear-gradient(160deg,rgba(255,255,255,.14),rgba(255,255,255,.03)); box-shadow:0 40px 120px -30px rgba(124,245,212,.25), 0 0 0 1px var(--line); }
+  .shot img { width:100%; display:block; border-radius:14px; background:#000; }
+  .shot .tag { position:absolute; left:26px; bottom:26px; font-size:12px; color:var(--mut); background:rgba(0,0,0,.6); border:1px solid var(--line); padding:5px 12px; border-radius:99px; backdrop-filter:blur(6px); }
+  section { padding:84px 0 10px; }
+  h2 { font-size:clamp(28px,4vw,42px); letter-spacing:-.02em; margin:0 0 12px; }
+  .sub { color:var(--mut); max-width:620px; margin:0 0 38px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:22px; transition:transform .25s, border-color .25s, background .25s; }
+  .card:hover { transform:translateY(-4px); border-color:rgba(124,245,212,.4); background:rgba(255,255,255,.06); }
+  .card .ic { font-size:26px; width:48px; height:48px; display:grid; place-items:center; border-radius:14px; background:linear-gradient(140deg,rgba(124,245,212,.18),rgba(138,167,255,.14)); margin-bottom:14px; }
+  .card h3 { margin:0 0 6px; font-size:18px; } .card p { margin:0; color:var(--mut); font-size:15px; }
+  .steps { counter-reset:s; display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:16px; }
+  .step { position:relative; padding:22px 22px 22px 22px; border-radius:18px; border:1px solid var(--line); background:var(--card); }
+  .step::before { counter-increment:s; content:counter(s); display:block; font-size:44px; font-weight:800; line-height:1; background:linear-gradient(120deg,var(--acc),var(--acc2)); -webkit-background-clip:text; background-clip:text; color:transparent; margin-bottom:8px; }
+  .step b { display:block; margin-bottom:4px; } .step span { color:var(--mut); font-size:15px; }
+  table { width:100%; border-collapse:collapse; border:1px solid var(--line); border-radius:18px; overflow:hidden; background:var(--card); }
+  td { padding:13px 18px; border-bottom:1px solid var(--line); vertical-align:top; } tr:last-child td { border-bottom:0; }
+  td:first-child { white-space:nowrap; font-weight:650; color:var(--acc); width:1%; } td:last-child { color:var(--mut); }
+  kbd { font:12px ui-monospace,Menlo,monospace; background:rgba(255,255,255,.1); padding:2px 7px; border-radius:6px; border:1px solid var(--line); color:#fff; }
+  pre { background:#0d1017; border:1px solid var(--line); border-radius:16px; padding:20px 22px; overflow:auto; font:14px/1.7 ui-monospace,Menlo,monospace; color:#cdd6f4; }
+  pre .c { color:#6c7693; } pre .g { color:var(--acc); }
+  footer { padding:70px 0 50px; text-align:center; color:var(--mut); font-size:14px; }
+  footer a { color:var(--txt); }
+  .reveal { opacity:0; transform:translateY(22px); transition:opacity .7s ease, transform .7s ease; } .reveal.in { opacity:1; transform:none; }
+  .walker { position:absolute; left:0; bottom:8px; width:44px; animation:walk 16s linear infinite; z-index:2; filter:drop-shadow(0 0 8px rgba(255,255,255,.6)); }
+  @keyframes walk { from { left:-60px; } to { left:100%; } }
+  .stage { position:relative; height:64px; overflow:hidden; margin-top:30px; }
+  .stage::after { content:""; position:absolute; left:0; right:0; bottom:8px; height:2px; background:linear-gradient(90deg,transparent,rgba(255,255,255,.7),transparent); }
+  .leg1 { transform-origin:22px 30px; animation:l1 .6s ease-in-out infinite alternate; } .leg2 { transform-origin:22px 30px; animation:l1 .6s ease-in-out infinite alternate-reverse; }
+  @keyframes l1 { from { transform:rotate(28deg); } to { transform:rotate(-28deg); } }
+  @media (prefers-reduced-motion: reduce) { * { animation:none !important; } .reveal { opacity:1; transform:none; } }
+  @media (max-width:640px) { nav .links { display:none; } }
+</style>
+</head>
+<body>
+<div class="glow"></div>
+<div class="wrap">
+  <nav>
+    <a class="brand" href="#"><svg viewBox="0 0 64 64" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round"><circle cx="32" cy="14" r="8"/><path d="M32 22v20M32 29l-11 9M32 29l11 9M32 42l-9 16M32 42l9 16"/></svg>Beamer Adventure</a>
+    <div class="links"><a href="#features">Features</a><a href="#how">How it works</a><a href="#controls">Controls</a><a href="#run">Run it</a><a href="https://github.com/oliverbyte/beamer-adventure">GitHub</a></div>
+  </nav>
+
+  <header class="hero">
+    <span class="pill">Projection mapping toy · Xbox controller · no goals</span>
+    <h1>A stickman that lives<br>in your living room</h1>
+    <p class="lead">Beamer Adventure projects a cute white stickman onto your real furniture. Walk across the sideboard, climb the lamp, swing from drawn lines, ride a hot air balloon or fly a little biplane - all with a gamepad.</p>
+    <div class="cta">
+      <a class="btn primary" href="play/">▶ Play the demo in your browser</a>
+      <a class="btn ghost" href="https://github.com/oliverbyte/beamer-adventure">★ View on GitHub</a>
+    </div>
+    <div class="stage" aria-hidden="true">
+      <svg class="walker" viewBox="0 0 44 64" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="22" cy="10" r="7"/><path d="M22 17v22"/><path d="M22 24l-9 10M22 24l9 10"/>
+        <path class="leg1" d="M22 39l-8 17"/><path class="leg2" d="M22 39l8 17"/>
+      </svg>
+    </div>
+    <div class="shot reveal"><img src="screenshot.png" alt="The demo level: ladder, hot air balloon, rope bridge, marble crate, biplane and building blocks, drawn in white on black"><span class="tag">Everything is drawn in white - the beamer only lights what matters</span></div>
+  </header>
+
+  <section id="features">
+    <h2 class="reveal">A tiny physical world</h2>
+    <p class="sub reveal">You draw surfaces onto your furniture, the stickman may only stand on and grab what you drew. Then you drop in toys.</p>
+    <div class="grid">
+      <div class="card reveal"><div class="ic">🧗</div><h3>Walk, run, climb, hang</h3><p>Physics-based figure with realistic mantling, brachiating along lines, ladders and balloon strings you can pull down.</p></div>
+      <div class="card reveal"><div class="ic">🎈</div><h3>Balloons &amp; hot air</h3><p>Tied balloons that sway in the wind and float away when bumped. A hot air balloon sails by - hop into the basket and ride along.</p></div>
+      <div class="card reveal"><div class="ic">✈️</div><h3>Little biplane</h3><p>Climb in and fly through everything. Engine sound follows your speed. Jump out and open your parachute.</p></div>
+      <div class="card reveal"><div class="ic">🪂</div><h3>Parachute</h3><p>Find one, put it on, and jump from anywhere - then glide gently down.</p></div>
+      <div class="card reveal"><div class="ic">🧱</div><h3>Building blocks</h3><p>Pick them up, carry them, stack them - also while jumping. Blocks that fall out of the picture get tossed back with a boing.</p></div>
+      <div class="card reveal"><div class="ic">🔮</div><h3>Marbles, crates &amp; bridges</h3><p>Jump into a crate of marbles, wobble across a rope bridge, roll balls away. Every object has its own sound.</p></div>
+      <div class="card reveal"><div class="ic">📺</div><h3>Mask zones</h3><p>Black out your TV: anything behind a mask zone - even the hot air balloon - simply disappears.</p></div>
+      <div class="card reveal"><div class="ic">🛏️</div><h3>Wakes up in bed</h3><p>Every start the stickman sleeps and snores until you touch the controller. A tap at the bed puts him back to sleep.</p></div>
+    </div>
+  </section>
+
+  <section id="how">
+    <h2 class="reveal">From laptop to living room</h2>
+    <p class="sub reveal">A small Python server and a static web page - no build step, no dependencies.</p>
+    <div class="steps">
+      <div class="step reveal"><b>Project</b><span>Connect the beamer (AirPlay or HDMI) and open the game fullscreen.</span></div>
+      <div class="step reveal"><b>Calibrate</b><span>Drag the four corners (<kbd>K</kbd>) until the picture fits the wall.</span></div>
+      <div class="step reveal"><b>Draw</b><span>Trace your furniture with lines and rectangles. Add ladders, balloons, a plane ...</span></div>
+      <div class="step reveal"><b>Play</b><span>Grab the Xbox controller and let the stickman loose.</span></div>
+    </div>
+  </section>
+
+  <section id="controls">
+    <h2 class="reveal">Controls</h2>
+    <p class="sub reveal">Xbox wireless controller (keyboard and mouse work too).</p>
+    <table class="reveal">
+      <tr><td>Left stick</td><td>Walk, swing while hanging, pull up / let down; press it to run. Steers the biplane.</td></tr>
+      <tr><td>Right stick</td><td>Reach the hands in that direction.</td></tr>
+      <tr><td>A</td><td>Jump - also off a line, out of the hot air balloon or the biplane.</td></tr>
+      <tr><td>RT</td><td>The universal action button. Hold: grab lines, ladders and strings. Tap: pick up / put down a marble or block, lie down at the bed, put on a parachute and open it in mid-air, climb into the biplane.</td></tr>
+      <tr><td>Y · Start</td><td>Back to start · toggle edit mode.</td></tr>
+    </table>
+  </section>
+
+  <section id="run">
+    <h2 class="reveal">Run it yourself</h2>
+    <p class="sub reveal">Python 3 and a browser (Chrome recommended) are all you need.</p>
+    <pre class="reveal"><span class="c"># clone and start</span>
+git clone https://github.com/oliverbyte/beamer-adventure.git
+cd beamer-adventure
+python3 server.py <span class="g">--open</span>     <span class="c"># opens the game in a Chrome app window</span>
+
+<span class="c"># macOS: double-click start.command instead</span></pre>
+  </section>
+
+  <footer>
+    Made with ☕ and a lot of stickman physics · <a href="https://github.com/oliverbyte/beamer-adventure">source on GitHub</a> · <a href="https://github.com/oliverbyte">@oliverbyte</a>
+  </footer>
+</div>
+<script>
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { threshold: .12 });
+  document.querySelectorAll(".reveal").forEach((el, i) => { el.style.transitionDelay = (i % 4) * 70 + "ms"; io.observe(el); });
+</script>
+</body>
+</html>

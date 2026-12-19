@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Beamer Adventure</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  iframe { border: 0; width: 100%; height: 100%; display: block; }
+</style>
+</head>
+<body>
+<!-- The game lives in an iframe so that "R" (reload with the latest code) only reloads the game while
+     this outer page - and with it the browser fullscreen state - stays untouched. -->
+<iframe id="game" src="game.html" allow="gamepad; fullscreen; autoplay; camera; microphone"></iframe>
+<script>
+  const f = document.getElementById("game");
+  const focusGame = () => { try { f.contentWindow.focus(); } catch (e) {} };
+  f.addEventListener("load", focusGame);        // after every (re)load the game gets the keyboard again
+  addEventListener("focus", focusGame);
+</script>
+</body>
+</html>
