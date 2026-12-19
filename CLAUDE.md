@@ -7,7 +7,7 @@ A cute white stickman, controlled with an Xbox controller, walks/climbs over the
 - **Play mode is white only:** no colours in play mode. Draw with `#fff` strokes / `#000` fills (+ white glow). Colours are allowed only in edit-mode UI. (The picture is projected; only white reads well.)
 - **Action button is RT** (gamepad button 7, keyboard `C`), not B, so A (jump, always) and RT can be pressed together.
   - Hold: grab with both hands (lines, ladders, balloon strings); in the air/hanging it grabs immediately, standing it needs a ~14 frame hold. Release = let go. Triggers LT/LB/RB no longer grab.
-  - Tap: crouch + pick up a marble / small ball (**only if one is really within reach**: ~80 px sideways, 70 px vertical), tap again = let go/throw (also mid-air); at the bed = lie down and sleep (wakes only after everything was released once, then stick/pad activity); next to a lying parachute = put it on; in mid-air with parachute worn = open/close it (a grab in reach wins).
+  - Tap: crouch + pick up a marble / small ball (**only if one is really within reach**: ~80 px sideways, 70 px vertical), tap again = let go/throw (also mid-air); at the bed = lie down and sleep (wakes only after everything was released once, then stick/pad activity); next to a lying parachute = put it on, RT again on the ground = put it down; RB (`inp.blow`, keyboard `X`) in mid-air with parachute worn = open/close it (RT in the air just grabs).
 - Never touch the user's `data/level.json` or POST/DELETE against the running server on port 8000. Test with headless Node sims / a project copy on another port.
 - Update `README.md` and the in-game help legend (`app.js`, `HELP.play`) when controls or tools change.
 

@@ -426,7 +426,10 @@ class Stickman {
     const S = this.k, press = !!inp.pick && !this.pickPrev;
     this.pickPrev = !!inp.pick;
     const blowPress = !!inp.blow && !this.blowPrev; this.blowPrev = !!inp.blow;
-    if (blowPress && this.horn && !this.locked() && !this.seat) this.toot(inp);   // RB: play the trumpet
+    if (blowPress && !this.locked() && !this.seat) {   // RB: use the carried item
+      if (this.horn) this.toot(inp);   // play the trumpet
+      else if (this.chuteWorn && !this.grounded && !pins) { this.chuteOpen = !this.chuteOpen; this.snd("chute"); }   // parachute: open / cut away in mid-air
+    }
     const ok = this.grounded && !pins && !this.locked();
     if (press && this.carry && !this.locked()) {   // second tap: let go - anywhere, also in mid-air or while hanging (the marble keeps the figure's speed)
       // let go / throw: the marble keeps the figure's speed and gets an extra push forward when we are moving or in the air
@@ -444,13 +447,12 @@ class Stickman {
       const bd = this.nearBed(); this.lieDown(bd); this.sleep.calm = false;   // B at the bed: lie down and sleep
     } else if (press && ok && this.nearPlane && this.nearPlane()) {
       this.boardPlane(this.nearPlane());   // RT at a parked biplane: climb in
-    } else if (press && this.chuteWorn && !this.grounded && !pins && !this.locked()) {
-      this.chuteOpen = !this.chuteOpen; this.snd("chute");   // parachute: open / cut away in mid-air
     } else if (press && ok) {
       // only one thing can be carried (parachute OR trumpet): picking up another drops the old one right here, for anyone to take
       if (!this.chuteWorn && this.takeChute && this.takeChute()) { this.dropHeld("horn"); this.chuteWorn = true; this.snd("grab"); }   // found a parachute: put it on
+      else if (!this.horn && this.takeHorn && this.takeHorn()) { this.dropHeld("chute"); this.horn = true; this.snd("grab"); }   // found a trumpet: pick it up (only one player can)
       else if (this.horn) { this.dropHeld("horn"); this.snd("release"); }   // RT again: put the trumpet down (it lies here for anyone)
-      else if (this.takeHorn && this.takeHorn()) { this.dropHeld("chute"); this.horn = true; this.snd("grab"); }   // found a trumpet: pick it up (only one player can)
+      else if (this.chuteWorn) { this.dropHeld("chute"); this.snd("release"); }   // RT again: take the parachute off and put it down
       else {
         const r = this.w(this.loc.ref);
         if (this.pickables && this.pickables().some(c => Math.abs(c.position.x - r.x) < 80 * S && Math.abs(c.position.y - r.y) < 70 * S)) this.pickT = 80;   // first tap: crouch and reach for a marble - only if one is really within reach
@@ -535,7 +537,7 @@ class Stickman {
     const pos = pl.seatPos(S);
     this.facing = pos.dir;
     this.placeRef(pos.x, pos.y, 0);
-    if (inp.jump || (press && pl.onGround)) {   // A: jump out (also in mid-air - open the parachute with RT); RT on the ground: climb out
+    if (inp.jump || (press && pl.onGround)) {   // A: jump out (also in mid-air - open the parachute with RB); RT on the ground: climb out
       const air = !pl.onGround;
       this.leaveSeat(pl.vx * 0.9, inp.jump ? -7 * Math.sqrt(S) : air ? 0 : -2);
       this.snd(inp.jump ? "jump" : "grab", 0.7);
