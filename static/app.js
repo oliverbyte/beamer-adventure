@@ -318,9 +318,9 @@ function stepBoats() {
     if (row) bt.dir = row > 0 ? 1 : -1;
     const wet = Math.min(1, n / 4);
     b.friction = bt.wet ? 0.02 : 0.8; b.frictionStatic = bt.wet ? 0.02 : 1;   // on (even a little) water the hull glides over the floor
-    Body.applyForce(b, p, { x: 0, y: -b.mass * 0.0012 * (1 + 0.6 * riders.length) * (n > 0 ? Math.min(1.4, 0.85 + n / 12) : 0) });   // even a little water takes (nearly) all the weight off the hull: it glides instead of dragging over the floor
+    Body.applyForce(b, p, { x: 0, y: -b.mass * 0.0012 * (1 + 0.6 * standing.length) * (n > 0 ? Math.min(1, 0.85 + n / 12) : 0) });   // never more than its own weight: it floats, it never rises on its own   // even a little water takes (nearly) all the weight off the hull: it glides instead of dragging over the floor
     let vx = b.velocity.x, vy = b.velocity.y;
-    if (n > 0) { vy *= 0.95; vx += (sv / n - vx) * 0.009 * wet; }
+    if (n > 0) { vy = Math.max(vy * 0.95, -0.6); if (!row) vx *= 0.93; }   // the stream does not carry it away: without rowing it comes to rest
     if (bt.wet && row) { const lim = Math.max(2.8, Math.abs(vx)); vx = Math.max(-lim, Math.min(lim, vx + row * 0.05)); }
     vx = Math.max(-4.5, Math.min(4.5, vx));
     Body.setVelocity(b, { x: vx, y: vy });
