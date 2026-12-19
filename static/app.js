@@ -825,9 +825,13 @@ addEventListener("mouseup", () => {
 let bed = null;   // { x, y (floor) }
 function updateBed() {   // the bed stands on the floor below the start point (stays there for good)
   const sp = level.spawn;
-  let gy = null;
-  for (let y = sp.y; y < WORLD.h && gy === null; y += 2) if (stick.floor({ x: sp.x, y })) gy = y;
-  bed = gy === null ? null : { x: sp.x, y: gy };
+  // nothing below the start point: the bed goes to the nearest spot (sideways) that has a floor below
+  for (const dx of [0, ...Array.from({ length: 150 }, (_, i) => [(i + 1) * 4, -(i + 1) * 4]).flat()]) {
+    const x = sp.x + dx;
+    if (x < 0 || x > WORLD.w) continue;
+    for (let y = sp.y; y < WORLD.h; y += 2) if (stick.floor({ x, y })) { bed = { x, y }; return; }
+  }
+  bed = null;
 }
 stick.nearBed = () => bed && Math.abs(stick.body.position.x - bed.x) < 55 * stick.k && Math.abs(stick.w(stick.loc.ref).y - (bed.y - stick.STAND)) < 30 * stick.k ? bed : null;
 // start point changed: bed, start point and figure always move together (figure lies in the bed again)
