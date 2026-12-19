@@ -195,12 +195,14 @@ class Stickman {
   floor(p) { return Query.point(this.only || this.solids, p).some(b => b.label !== "ladder" && b !== this.carry); }
 
   // ---------- Ground ----------
+  // ground = solid, but a steep / vertical line is a wall, not something to stand on (else the figure "lands" on the line it climbs)
+  groundAt(p) { return Query.point(this.only || this.solids, p).some(b => b.label !== "ladder" && b !== this.carry && !(b.label === "solid" && b.angle && Math.abs(Math.cos(b.angle)) < 0.6)); }
   groundDist(ref) {
     let best = Infinity;
     const S = this.k;
     for (const ox of [-7 * S, 0, 7 * S]) {
       for (let dy = 10 * S; dy <= this.STAND + 24 * S; dy += 3) {
-        if (this.floor({ x: ref.x + ox, y: ref.y + dy })) { best = Math.min(best, dy); break; }
+        if (this.groundAt({ x: ref.x + ox, y: ref.y + dy })) { best = Math.min(best, dy); break; }
       }
     }
     return best;
@@ -245,7 +247,7 @@ class Stickman {
   // Hand over hand: look for a higher grip (up the wall, over the top edge)
   climbStep(i) {
     const h = this.hands[i], sh = this.sh(i), f = this.facing, S = this.k;
-    let best = null;
+    let best = null; const cands = [];
     // (ladder rungs are thin: probe in fine steps when there are ladders)
     const radii = [this.REACH - 2 * S, 24 * S, 14 * S];
     if (this.solids.some(b => b.label === "ladder")) { radii.length = 0; for (let r = this.REACH - 2 * S; r >= 12 * S; r -= 3.5 * S) radii.push(r); }
@@ -263,10 +265,15 @@ class Stickman {
           if (this.solid(q)) continue;
           const dist = Vector.magnitude(Vector.sub(q, sh));
           if (dist > this.REACH + 6 * S || q.y > h.pin.y - 3 * S || this.throughSolid(sh, q)) continue;
-          if (!best || q.y < best.q.y) best = { q, dist };
+          cands.push({ q, dist });
         }
       }
     }
+    // steady climbing: take the highest grip that is only a comfortable step up (not a lunge to full reach), except a top edge (mantle)
+    const goal = sh.y - 0.85 * this.REACH;
+    const top = cands.filter(c => this.isTopFace(c.q)), inReach = cands.filter(c => c.q.y >= goal);
+    const pool = top.length ? top : inReach.length ? inReach : cands;
+    for (const c of pool) if (!best || (pool === cands ? c.q.y > best.q.y : c.q.y < best.q.y)) best = c;
     if (!best) return false;
     this.release(i, true);
     this.pinAt(i, best.q, best.dist);
@@ -565,7 +572,7 @@ class Stickman {
     if (inp.jump) this.jumpBuf = 8; else if (this.jumpBuf > 0) this.jumpBuf--;   // jump buffer: a press just before landing still counts
     // hanging on a wall / line / ladder (not under a ceiling): always face the thing we hold, stick sideways does not turn us
     const wallGrips = this.grounded ? [] : this.hands.map((h, i) => (h.pin && !this.isCeiling(h.pin) ? h.pin.x - this.sh(i).x : 0)).filter(dx => Math.abs(dx) > 3 * S);
-    const wallHang = wallGrips.length > 0;
+    const wallHang = this.wallHang = wallGrips.length > 0;
     if (wallHang) {
       const f = Math.sign(wallGrips.reduce((a, b) => a + b, 0));
       if (f && f !== this.facing) { this.facing = f; this.mirrorPose(); }
@@ -654,7 +661,8 @@ class Stickman {
       Body.setAngularVelocity(b, 0);
     } else if (pins) {
       // Hanging: free pendulum, lightly damped; stick swings, up/down = reel in / let out
-      Body.setAngularVelocity(b, b.angularVelocity * 0.96 - wrap(b.angle) * 0.006);
+      if (wallHang) { Body.setAngle(b, wrap(b.angle) * 0.6); Body.setAngularVelocity(b, 0); }   // on a wall / line the body hangs upright (no tilting / flapping)
+      else Body.setAngularVelocity(b, b.angularVelocity * 0.96 - wrap(b.angle) * 0.006);
       if (!wallHang) Body.applyForce(b, b.position, { x: mv.x * 0.00018 * (inp.run ? 1.8 : 1) * b.mass, y: 0 });   // (faster: the body keeps up with the hands)
       const sp = Math.hypot(b.velocity.x, b.velocity.y);
       if (--this.swingT <= 0 && sp > 2.5) { this.snd("swing", clamp(sp / 7, 0.3, 1)); this.swingT = 22; }
@@ -774,6 +782,7 @@ class Stickman {
   limbs(inp0) {
     const inp = this.locked() ? Stickman.neutral(inp0) : inp0;
     const b = this.body, S = this.k;
+    if (this.wallHang && !this.grounded) Body.setAngle(b, wrap(b.angle) * 0.5);   // constraints must not tilt the body while climbing a wall
     const vxs = b.velocity.x;
     const aimDir = i => {
       let d = null;
