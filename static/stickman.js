@@ -878,10 +878,13 @@ class Stickman {
     const S = this.k, f = this.facing, h = this.frontHand();
     ctx.save(); ctx.strokeStyle = "#fff"; ctx.fillStyle = "#000"; ctx.lineWidth = 2.4 / Math.sqrt(S); ctx.lineCap = ctx.lineJoin = "round"; ctx.shadowBlur = 6;
     if (this.brollyOpen) {
-      const top = { x: h.x, y: h.y - 40 * S };
-      ctx.beginPath(); ctx.moveTo(h.x, h.y + 8 * S); ctx.lineTo(top.x, top.y); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(top.x - 28 * S, top.y + 4 * S); ctx.quadraticCurveTo(top.x, top.y - 34 * S, top.x + 28 * S, top.y + 4 * S);
-      ctx.quadraticCurveTo(top.x + 14 * S, top.y - 2 * S, top.x, top.y + 4 * S); ctx.quadraticCurveTo(top.x - 14 * S, top.y - 2 * S, top.x - 28 * S, top.y + 4 * S); ctx.closePath(); ctx.fill(); ctx.stroke();
+      const bx = h.x, by = h.y - 36 * S, W = 31 * S, H = 24 * S;   // the canopy sits well above the head, the pole runs from the hand up into it
+      ctx.beginPath(); ctx.moveTo(bx, h.y + 6 * S); ctx.lineTo(bx, by - H - 3 * S); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(bx - W, by);
+      ctx.bezierCurveTo(bx - W, by - H * 1.1, bx - W * 0.4, by - H * 1.15, bx, by - H);
+      ctx.bezierCurveTo(bx + W * 0.4, by - H * 1.15, bx + W, by - H * 1.1, bx + W, by);
+      for (let k = 0; k < 3; k++) { const x1 = bx + W - (k + 1) * (2 * W / 3); ctx.quadraticCurveTo(x1 + W / 3, by + 7 * S, x1, by); }   // scalloped rim
+      ctx.closePath(); ctx.fill(); ctx.stroke();
     } else {
       ctx.translate(h.x, h.y); ctx.rotate(f * 0.35);
       ctx.beginPath(); ctx.moveTo(0, 6 * S); ctx.lineTo(0, -34 * S); ctx.stroke();
@@ -948,6 +951,7 @@ class Stickman {
       if (this.picking && h === this.frontHand()) { const p = this.pickHand(sh); tx = p.x; ty = p.y; k = p.k; }
       else if (this.seat) { tx = sh.x + this.facing * 17 * S; ty = sh.y + 15 * S; k = 0.4; }   // hands on the stick
       else if (this.chuteOpen) { tx = sh.x + side * 10 * S; ty = sh.y - 22 * S; k = 0.25; }
+      else if (this.brolly && this.brollyOpen && h === this.frontHand()) { tx = sh.x + this.facing * 5 * S; ty = sh.y - 14 * S; k = 0.3; }   // the umbrella is held up over the head
       else if (eh) { tx = eh.x; ty = eh.y; k = eh.k; }
       else if (dir) { tx = sh.x + dir.x * this.REACH; ty = sh.y + dir.y * this.REACH; k = 0.3; }
       else {
