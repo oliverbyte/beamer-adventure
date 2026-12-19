@@ -860,13 +860,13 @@ class Stickman {
         if (this.seat) { tx = hip.x + this.facing * (15 + i * 5) * S; ty = hip.y + 11 * S; kf = 0.5; }   // sitting: legs forward
         // hanging: under a ceiling the legs simply dangle; climbing up a wall / vertical line they help a little (alternating knee)
         if (this.hanging && !this.mantle && this.hands.some(h => h.pin && !this.isCeiling(h.pin))) {
-          this.climbPh = (this.climbPh || 0) + ((this.climbTgt || 0) - (this.climbPh || 0)) * 0.12;
-          const ph = this.climbPh + i * Math.PI;
-          const up = Math.max(0, Math.sin(ph)), moving = Math.abs((this.climbTgt || 0) - this.climbPh) > 0.15;
-          const sw = this.climbSw = (this.climbSw || 0) + ((moving ? 1 : 0) - (this.climbSw || 0)) * 0.1;
-          tx += this.facing * (2 + 5 * up) * S * sw;
-          ty -= (2 + 9 * up) * S * sw;
-          kf = 0.2;
+          // calm: the leg cycle is driven by the real upward speed of the body (no pulses), feet only lift, they never push sideways
+          const vyc = this.body.velocity.y;
+          this.climbPh = (this.climbPh || 0) + Math.max(0, -vyc) * 0.1 / S;
+          const up = Math.max(0, Math.sin(this.climbPh + i * Math.PI));
+          const sw = this.climbSw = (this.climbSw || 0) + ((vyc < -0.25 ? 1 : 0) - (this.climbSw || 0)) * 0.06;
+          ty -= (1 + 7 * up) * S * sw;
+          kf = 0.12;
         }
         f.x += (tx - f.x) * kf; f.y += (ty - f.y) * kf;
         if (this.mantle) {   // swing the leading foot up onto the surface first, then the other one
