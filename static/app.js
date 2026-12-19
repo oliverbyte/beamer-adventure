@@ -704,7 +704,7 @@ function startDrag(p) {
   canvas.style.cursor = "grabbing";
 }
 function doDrag(p) {
-  if (drag.kind === "spawn") { level.spawn = { x: Math.round(p.x), y: Math.round(p.y) }; updateBed(); return; }   // the bed follows live
+  if (drag.kind === "spawn") { level.spawn = { x: Math.round(p.x), y: Math.round(p.y) }; bed = { x: level.spawn.x, y: level.spawn.y + 30 * stick.k }; return; }   // the bed follows the cursor exactly; on release it settles on the floor
   if (drag.kind === "title") {
     titleXY = { x: Math.round(Math.max(150, Math.min(WORLD.w - 150, drag.o.x + p.x - drag.p0.x))), y: Math.round(Math.max(0, Math.min(WORLD.h - 150, drag.o.y + p.y - drag.p0.y))) };
     saveTitleXY(); $("titlepos").value = ""; nextUI.preview = 5;
@@ -837,6 +837,7 @@ stick.nearBed = () => bed && Math.abs(stick.body.position.x - bed.x) < 55 * stic
 // start point changed: bed, start point and figure always move together (figure lies in the bed again)
 function moveStart() {
   updateBed();
+  if (bed) level.spawn = { x: Math.round(bed.x), y: Math.round(bed.y - 30 * stick.k) };   // start point sits on the bed
   stick.respawn(level.spawn);
   if (bed) stick.lieDown(bed);
 }
