@@ -164,7 +164,7 @@ function rebuild() {
       const body = Bodies.circle(it.x, it.y, it.r, { restitution: 0.55, friction: 0.05, frictionAir: 0.003, density: 0.0004, label: "ball", collisionFilter: DYN });
       dyn.push({ it, body }); Composite.add(engine.world, body);
     } else if (it.t === "block") {   // building block: heavy, never tips over (stackable), stands in the way, can be carried
-      const body = Bodies.rectangle(it.x, it.y, 2 * it.r, 2 * it.r, { friction: 0.9, frictionStatic: 1, restitution: 0, frictionAir: 0.02, density: 0.004, inertia: Infinity, label: "block", collisionFilter: DYN });
+      const body = Bodies.rectangle(it.x, it.y, 2 * it.r, 2 * it.r, { friction: 0.5, frictionStatic: 0.6, restitution: 0, frictionAir: 0.012, density: 0.0012, inertia: Infinity, label: "block", collisionFilter: DYN });
       dyn.push({ it, body }); Composite.add(engine.world, body); solids.push(body);
     } else if (it.t === "balloon") dyn.push(spawnBalloon(it));
     else if (it.t === "crate") buildCrate(it);
@@ -376,7 +376,7 @@ function drawRopeLine(pts) {
 const boatGeo = it => { const s = it.s || 1; return { s, hw: 62 * s, hh: 9 * s }; };
 function buildBoat(it) {
   const g = boatGeo(it);
-  const body = Bodies.rectangle(it.x, it.y - g.hh, 2 * g.hw, 2 * g.hh, { friction: 0.8, frictionStatic: 1, restitution: 0, frictionAir: 0.01, density: 0.0015, label: "boat", collisionFilter: DYN });
+  const body = Bodies.rectangle(it.x, it.y - g.hh, 2 * g.hw, 2 * g.hh, { friction: 0.5, frictionStatic: 0.6, restitution: 0, frictionAir: 0.01, density: 0.0008, label: "boat", collisionFilter: DYN });
   const px = Bodies.rectangle(it.x, it.y - g.hh - 3.5, 2 * g.hw, 2 * g.hh - 7, { isStatic: true, label: "waterproxy", collisionFilter: { category: 0x0080, mask: WATER_CAT } });
   Composite.add(engine.world, [body, px]); solids.push(body);
   boats.push({ it, body, px, phase: 0, row: 0, riders: [], wet: false, dir: 1 });
@@ -401,7 +401,7 @@ function stepBoats() {
     let row = 0; for (const st of seated) row += st.seat.inp && st.seat.inp.move ? st.seat.inp.move.x : 0;   // the seated figures row with the left stick
     row = Math.max(-1, Math.min(1, Math.abs(row) < 0.15 ? 0 : row));
     if (row) bt.dir = row > 0 ? 1 : -1;
-    b.friction = bt.wet ? 0.02 : 0.8; b.frictionStatic = bt.wet ? 0.02 : 1;   // on (even a little) water the hull glides over the floor
+    b.friction = bt.wet ? 0.02 : 0.5; b.frictionStatic = bt.wet ? 0.02 : 0.6;   // on (even a little) water the hull glides over the floor
     const full = 2.5 * g.s, wgt = b.mass * 0.0012 * (1 + 0.6 * standing.length);   // per segment: a trace of water ~0.9 of its share of the weight, a real water layer more than that
     // On water the hull floats on a thin film just above the ground: a spring/damper per segment keeps ~6 px of clearance (so it glides, never drags,
     // never rises higher). Where a segment hangs over an edge there is no ground / water under it: that end loses its support and the engine tips the boat.
@@ -655,8 +655,26 @@ function rideFilter() {
 }
 // per physics step: lift for balloons, feet push balls, objects that left the picture come back
 let windNow = 0;
+// walking against a block / boat shoves it along at (nearly) walking speed - the engine alone only gives a crawl, because the figure's own
+// speed control is re-applied every frame
+function pushThings() {
+  for (const st of players()) {
+    const mv = st.curInp && st.curInp.move ? st.curInp.move.x : 0;
+    if (!st.grounded || st.seat || Math.abs(mv) < 0.3 || st.carry) continue;
+    const dir = Math.sign(mv), r = st.w(st.loc.ref), feet = r.y + st.STAND, S = st.k;
+    const bodies = dyn.filter(d => d.body.label === "block").map(d => d.body).concat(boats.map(bt => bt.body));
+    for (const b of bodies) {
+      const bb = b.bounds, edge = dir > 0 ? bb.min.x : bb.max.x;
+      if ((edge - r.x) * dir < 0 || (edge - r.x) * dir > 20 * S) continue;   // touching, in front of us
+      if (feet < bb.min.y + 6 || r.y > bb.max.y) continue;                 // our legs are beside it, not above it
+      const sp = (st.curInp.run ? 6.1 : 3.4) * S * Math.abs(mv) * 0.9;
+      if (Math.abs(b.velocity.x) < sp) Body.setVelocity(b, { x: dir * sp, y: b.velocity.y });
+    }
+  }
+}
 function stepItems() {
   windNow++;
+  pushThings();
   stepWater();
   stepBoats();
   stepRopes();
@@ -1822,6 +1840,7 @@ function frame(now) {
             Object.assign(i, st.assistInput()); i.run = false; i.hasAim = false;
           }
         }
+        st.curInp = i;
         st.update(i);
       }
       stepItems();
