@@ -375,7 +375,7 @@ function doRedo() {
   const s = redo.pop(); if (!s) return;
   undo.push(snap()); saveUndo(); restoreSnap(s); Sound.play("tick");
 }
-function commit(shape) { if ($("vis").checked) shape.vis = true; Sound.play("tick"); pushUndo(); level.shapes.push(shape); rebuild(); save(); }
+function commit(shape) { if (drawVis) shape.vis = true; Sound.play("tick"); pushUndo(); level.shapes.push(shape); rebuild(); save(); }
 function commitItem(it) { Sound.play("tick"); pushUndo(); level.items.push(it); rebuild(); save(); }
 
 function applyScale(v, persist = true) {
@@ -570,8 +570,10 @@ makeDraggable($("help"), $("help"), "beamer-help-pos");
 document.querySelectorAll("[data-tool]").forEach(b => (b.onclick = () => setTool(b.dataset.tool)));
 $("undoBtn").onclick = () => doUndo();
 $("redoBtn").onclick = () => doRedo();
+let drawVis = false;   // line / rectangle tools exist in two flavours: invisible (match real things in the photo) and visible (projected)
 function setTool(t) {
-  tool = t; draft = null; canvas.style.cursor = "";
+  drawVis = t === "vline" || t === "vrect";
+  tool = drawVis ? t.slice(1) : t; draft = null; canvas.style.cursor = "";
   document.querySelectorAll("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === t));
 }
 
@@ -593,6 +595,8 @@ addEventListener("keydown", e => {
   else if (mode === "edit") {
     if (e.code === "KeyR") setTool("rect");
     else if (e.code === "KeyL") setTool("line");
+    else if (e.code === "KeyQ") setTool("vline");
+    else if (e.code === "KeyA") setTool("vrect");
     else if (e.code === "KeyS") setTool("spawn");
     else if (e.code === "KeyX") setTool("erase");
     else if (e.code === "KeyM") setTool("move");

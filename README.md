@@ -88,10 +88,10 @@ Code: `static/sound.js`, triggers are the `snd(...)` calls in `static/stickman.j
 2. Upload a photo/video of your wall or record one with the webcam (an iPhone also works as a webcam
    via Continuity Camera). Use 16:9 - the image is cropped to the projector's aspect ratio.
 3. Draw rectangles and lines over everything the figure should walk on or climb
-   (`R` rectangle, `L` line, `S` spawn, `X` erase, right click erases, Cmd+Z undoes).
+   (`R` invisible rectangle, `A` visible rectangle, `L` invisible line, `Q` visible line, `S` start bed, `X` erase, right click erases, Cmd+Z undoes).
    Drag the edit panel by its title (and the legend by itself) to move it out of the way; positions are remembered.
-   Lines and rectangles are invisible by default (they match things in your photo). Tick "visible" before drawing, or press `V`
-   over an existing one, to project it as a white line/box.
+   Invisible lines/rectangles match things in your photo; visible ones are projected as a white line/box. Press `V`
+   over an existing one to toggle it.
    Real objects: `D` ladder (drag down/up; the figure grabs rungs and rails and climbs it), `O` ball (click, drag = size;
    it rolls away when you walk into it; once it falls out of the picture it is gone until reload), `G` balloon (click where it is tied, drag up = string length; bump it and it
    floats away for good; you can also grab and climb its string, and hanging on it pulls the balloon down). `C` marble crate (drag a box; it is open at the top and too high to walk into - jump in and the marbles tumble out), `P` wobbly rope bridge (drag from
