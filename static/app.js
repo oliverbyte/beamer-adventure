@@ -672,6 +672,7 @@ function hit(p) {
 const rectCorners = s => [[s.x, s.y], [s.x + s.w, s.y], [s.x + s.w, s.y + s.h], [s.x, s.y + s.h]];
 // Move tool: what is under the mouse? A line point / rectangle corner (reshape) or a whole shape (move)
 function pick(p) {
+  if (Math.hypot(level.spawn.x - p.x, level.spawn.y - p.y) < 16) return { kind: "spawn" };   // the start position
   for (let i = level.items.length - 1; i >= 0; i--) {
     const h = itemHandles(level.items[i]).find(h => Math.hypot(h.x - p.x, h.y - p.y) < 11);
     if (h) return { i, kind: "scale", n: h.n };
@@ -694,6 +695,7 @@ function startDrag(p) {
   if (!pk) return;
   if (pk.kind === "title") { drag = { ...pk, p0: p, o: { ...titleXY } }; canvas.style.cursor = "grabbing"; return; }
   pushUndo();
+  if (pk.kind === "spawn") { drag = { ...pk }; canvas.style.cursor = "grabbing"; return; }
   if (pk.kind === "scale") { drag = pk; canvas.style.cursor = "grabbing"; return; }
   if (pk.kind === "item") { const it = level.items[pk.i]; drag = { ...pk, p0: p, o: { ...it } }; canvas.style.cursor = "grabbing"; return; }
   drag = pk.kind === "all"
@@ -702,6 +704,7 @@ function startDrag(p) {
   canvas.style.cursor = "grabbing";
 }
 function doDrag(p) {
+  if (drag.kind === "spawn") { level.spawn = { x: Math.round(p.x), y: Math.round(p.y) }; return; }
   if (drag.kind === "title") {
     titleXY = { x: Math.round(Math.max(150, Math.min(WORLD.w - 150, drag.o.x + p.x - drag.p0.x))), y: Math.round(Math.max(0, Math.min(WORLD.h - 150, drag.o.y + p.y - drag.p0.y))) };
     saveTitleXY(); $("titlepos").value = ""; nextUI.preview = 5;
@@ -788,7 +791,7 @@ addEventListener("mousemove", e => {
 });
 const mm = {};
 addEventListener("mouseup", () => {
-  if (drag) { drag = null; canvas.style.cursor = "grab"; rebuild(); save(); }
+  if (drag) { const wasSpawn = drag.kind === "spawn"; drag = null; canvas.style.cursor = "grab"; rebuild(); if (wasSpawn) { stick.respawn(level.spawn); updateBed(); } save(); }
   if (mode === "edit" && draft && ["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "parachute", "goal", "mask", "block", "plane"].includes(draft.t)) {
     const d = draft, dx = d.x1 - d.x0, dy = d.y1 - d.y0; draft = null;
     if (d.t === "hotair") commitItem({ t: "hotair", x: Math.round(d.x0), y: Math.round(d.y0), s: Math.max(0.4, Math.min(2.5, Math.round(Math.hypot(dx, dy) / 52 * 20) / 20 || 1)) });
