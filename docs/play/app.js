@@ -126,6 +126,7 @@ function rebuild() {
   Composite.add(engine.world, solids);
   stick.solids = solids; if (stick2) stick2.solids = solids;
   for (const w of water) Composite.remove(engine.world, w.b);
+  for (const px of blockProxies.values()) Composite.remove(engine.world, px);
   water = []; fountains = []; blockProxies = new Map();
   // balls and balloons
   for (const d of dyn) { Composite.remove(engine.world, d.body); d.con && Composite.remove(engine.world, d.con); }
@@ -194,6 +195,9 @@ function waveStep(f, s) {
 }
 function fountSurface(f, g, i) { return f.it.y - 40 * g.s - (f.E + f.h[i]); }   // y of column i's water surface
 function stepWater() {
+  for (const [bl, px] of blockProxies) {   // a block that is gone (erased, removed) takes its water proxy with it
+    if (!dyn.some(d => d.body === bl) || !Composite.allBodies(engine.world).includes(bl)) { Composite.remove(engine.world, px); blockProxies.delete(bl); }
+  }
   if (fountains.length) for (const d of dyn) {
     if (d.body.label !== "block") continue;
     let px = blockProxies.get(d.body);
