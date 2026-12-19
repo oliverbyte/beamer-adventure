@@ -37,7 +37,6 @@ controller (stick, button) or a key it wakes up and stands (with a short yawn if
 | A | jump (while hanging: let go and jump off) |
 | RT | action button (so A + RT work with one thumb/finger each). Hold: grab with both hands (lines, ladders, balloon strings; release = let go). Tap: crouch, pick up the nearest marble (small ball, only if one is really within reach) and stand up holding it; tap again: let go; next to the bed: lie down and sleep (move the stick to wake up); next to a parachute: put it on (RT again: put it down), then `RB` (keyboard `X`) in mid-air opens / closes it and you glide down (keyboard: `C`) |
 | RB | use what you carry: open / close the parachute in mid-air, play the trumpet (right stick = note); keyboard `X` |
-| Y | back to spawn |
 | Start | toggle edit mode |
 
 Keyboard fallback: WASD/arrows, Space, hold left/right mouse button to reach towards the cursor and grab.
@@ -51,7 +50,7 @@ You cannot pull yourself up through a ceiling from below.
 
 Falling out of the picture: the figure screams, the scream fades away, then it hangs from the nearest
 ledge (top corner of a platform / end of a line) and climbs back up by itself. Press A to cancel the
-automatic climb, Y to go back to the spawn point.
+automatic climb, (on the keyboard `Backspace` goes back to the spawn point).
 
 Climbing: grab a wall or ledge, keep pushing the left stick up and the figure reels itself in and
 re-grips hand over hand - up walls and over top edges.
