@@ -8,31 +8,36 @@ const stage = $("stage"), canvas = $("c"), ctx = canvas.getContext("2d");
 const hud = $("hud"), panel = $("panel"), kslayer = $("kslayer");
 
 const engine = Engine.create({ gravity: { x: 0, y: 1.2 }, positionIterations: 8, velocityIterations: 6 });
-const stick = new Stickman(engine);
+const stick = new Stickman(engine), stick1 = stick;
 let stick2 = null, twoP = false, winner = 0;   // optional 2 player race: a second controller = a second figure (long hair), decided at every level start
-stick.nearPlane = () => {   // RT next to a parked biplane: climb in
-  const r = stick.w(stick.loc.ref), S = stick.k;
-  return planes.find(p => p.onGround && Math.abs(p.x - r.x) < 70 * p.s && Math.abs(p.y - r.y - stick.STAND) < 30 * S) || null;
-};
-stick.takeChute = () => {   // RT near a lying parachute: put it on
-  const r = stick.w(stick.loc.ref), S = stick.k;
-  const c = chutes.find(c => !c.taken && Math.abs(c.it.x - r.x) < 40 * S && Math.abs(c.it.y - r.y) < 70 * S);
-  if (c) c.taken = true;
-  return !!c;
-};
-stick.onCarryLost = c => {   // the figure respawned while holding a block: if that was out of the picture, the block comes back too
-  const d = dyn.find(q => q.body === c);
-  if (d && c.label === "block" && (c.position.y > WORLD.h - 10 || c.position.x < 0 || c.position.x > WORLD.w)) relaunchBlock(d);
-};
-stick.pickables = () => dyn.filter(d => d.marble !== undefined || (d.body.label === "ball" && d.it.r <= 18) || (d.body.label === "block" && d.it.r <= 30)).map(d => d.body);
-stick.onSound = (name, v) => {
-  if (name.startsWith("scream")) return Sound.scream(name, v);
-  Sound.play(name, v);
-  if (name === "land") {   // landed INSIDE a crate (jumped in): marbles fly
-    const p = stick.body.position;
-    for (const c of crates) if (p.x > c.it.x + 8 && p.x < c.it.x + c.it.w - 8 && p.y > c.it.y - 30 * stick.k && p.y < c.it.y + c.it.h) splashCrate(c, p.x);
-  }
-};
+const players = () => (twoP && stick2 ? [stick, stick2] : [stick]);
+function wire(st) {   // everything a figure needs from the world; the same for player 1 and player 2
+  st.nearPlane = () => {   // RT next to a parked biplane: climb in
+    const r = st.w(st.loc.ref), S = st.k;
+    return planes.find(p => p.onGround && !players().some(o => o !== st && o.seat && o.seat.pl === p) && Math.abs(p.x - r.x) < 70 * p.s && Math.abs(p.y - r.y - st.STAND) < 30 * S) || null;
+  };
+  st.takeChute = () => {   // RT near a lying parachute: put it on
+    const r = st.w(st.loc.ref), S = st.k;
+    const c = chutes.find(c => !c.taken && Math.abs(c.it.x - r.x) < 40 * S && Math.abs(c.it.y - r.y) < 70 * S);
+    if (c) c.taken = true;
+    return !!c;
+  };
+  st.onCarryLost = c => {   // the figure respawned while holding a block: if that was out of the picture, the block comes back too
+    const d = dyn.find(q => q.body === c);
+    if (d && c.label === "block" && (c.position.y > WORLD.h - 10 || c.position.x < 0 || c.position.x > WORLD.w)) relaunchBlock(d);
+  };
+  st.pickables = () => dyn.filter(d => d.marble !== undefined || (d.body.label === "ball" && d.it.r <= 18) || (d.body.label === "block" && d.it.r <= 30)).map(d => d.body);
+  st.nearBed = () => bed && Math.abs(st.body.position.x - bed.x) < 55 * st.k && Math.abs(st.w(st.loc.ref).y - (bed.y - st.STAND)) < 30 * st.k ? bed : null;
+  st.onSound = (name, v) => {
+    if (name.startsWith("scream")) return Sound.scream(name, v);
+    Sound.play(name, v);
+    if (name === "land") {   // landed INSIDE a crate (jumped in): marbles fly
+      const p = st.body.position;
+      for (const c of crates) if (p.x > c.it.x + 8 && p.x < c.it.x + c.it.w - 8 && p.y > c.it.y - 30 * st.k && p.y < c.it.y + c.it.h) splashCrate(c, p.x);
+    }
+  };
+}
+wire(stick);
 
 let level = { shapes: [], spawn: { x: 800, y: 300 }, keystone: [[0, 0], [1, 0], [1, 1], [0, 1]], bg: null, seeded: false, scale: 1, items: [] };
 let solids = [];
@@ -152,16 +157,22 @@ function freeHotY(s, pick, fallback) {
   return fallback;
 }
 function moveHotAir(h) {
-  const it = h.it, g = hotGeo(it, h.x, h.y), p = stick.body.position;
-  // standing in the basket or on its rim - or jumping up and down inside it - means riding along
-  const reach = 100 * Math.max(g.s, 1) * Math.max(1, stick.k);
-  const riding = Math.abs(p.x - h.x) < (stick.grounded ? g.hw + 16 : g.hw - 4) && p.y < h.y + 6 && p.y > h.y - (stick.grounded ? g.wall + 75 * stick.k : 1.3 * reach);   // a hop inside the basket stays aboard; leaving it sideways or going higher = out, and everything is solid again
-  // hanging on the basket from outside (a hand grips one of its parts)?
-  const hands = stick.hands.filter(hd => hd.pin && (hd.pin.onHot === h || h.parts.some(b => hd.pin.x > b.bounds.min.x - 12 && hd.pin.x < b.bounds.max.x + 12 && hd.pin.y > b.bounds.min.y - 12 && hd.pin.y < b.bounds.max.y + 12)));
-  for (const hd of hands) hd.pin.onHot = h;
-  // standing: the feet must really be on the basket floor or its rim - a balloon sweeping past below/above never takes anyone along
-  const fy = Math.max(...stick.feet.map(f => f.y)), onBasket = !stick.grounded || h.occupied || Math.abs(fy - h.y) < 14 * stick.k || Math.abs(fy - (h.y - g.wall)) < 14 * stick.k;
-  const occupied = (riding && onBasket) || hands.length > 0;
+  const it = h.it, g = hotGeo(it, h.x, h.y);
+  const riders = [];
+  for (const st of players()) {
+    const p = st.body.position;
+    // standing in the basket or on its rim - or jumping up and down inside it - means riding along
+    const reach = 100 * Math.max(g.s, 1) * Math.max(1, st.k);
+    const riding = Math.abs(p.x - h.x) < (st.grounded ? g.hw + 16 : g.hw - 4) && p.y < h.y + 6 && p.y > h.y - (st.grounded ? g.wall + 75 * st.k : 1.3 * reach);   // a hop inside the basket stays aboard; leaving it sideways or going higher = out
+    // hanging on the basket from outside (a hand grips one of its parts)?
+    const hands = st.hands.filter(hd => hd.pin && (hd.pin.onHot === h || h.parts.some(b => hd.pin.x > b.bounds.min.x - 12 && hd.pin.x < b.bounds.max.x + 12 && hd.pin.y > b.bounds.min.y - 12 && hd.pin.y < b.bounds.max.y + 12)));
+    for (const hd of hands) hd.pin.onHot = h;
+    // standing: the feet must really be on the basket floor or its rim - a balloon sweeping past below/above never takes anyone along
+    const fy = Math.max(...st.feet.map(f => f.y)), onBasket = !st.grounded || h.occupied || Math.abs(fy - h.y) < 14 * st.k || Math.abs(fy - (h.y - g.wall)) < 14 * st.k;
+    if ((riding && onBasket) || hands.length > 0) riders.push({ st, hands });
+  }
+  const occupied = riders.length > 0;
+  h.riders = riders;
   h.t++;
   // It sails at its own height, in front of the drawn lines / rectangles, and is never stopped by them - with or without
   // a passenger (the passenger ignores them too, see stepItems: only the basket itself is solid for the rider).
@@ -178,8 +189,10 @@ function moveHotAir(h) {
   const set = (b, ox, oy) => Body.setPosition(b, { x: h.x + ox, y: h.y + oy });
   set(h.parts[0], 0, 3); set(h.parts[1], -g.hw + 3, -g.wall / 2); set(h.parts[2], g.hw - 3, -g.wall / 2);
   if (occupied && Math.abs(dx) < 50) {
-    Body.translate(stick.body, { x: dx, y: dy });
-    for (const hd of hands) { hd.pin.x += dx; hd.pin.y += dy; if (hd.con) hd.con.pointB = { x: hd.pin.x, y: hd.pin.y }; }   // the grips travel with the basket
+    for (const { st, hands } of riders) {
+      Body.translate(st.body, { x: dx, y: dy });
+      for (const hd of hands) { hd.pin.x += dx; hd.pin.y += dy; if (hd.con) hd.con.pointB = { x: hd.pin.x, y: hd.pin.y }; }   // the grips travel with the basket
+    }
   } else if (!occupied && Math.abs(dx) > 50) return;
 }
 // marble crate: an open-topped box full of marbles. It is too high to walk into: jump in and the marbles tumble out.
@@ -250,9 +263,9 @@ function spawnBalloon(it) {
 // the figure bumps a balloon: the string comes loose and it floats away
 Matter.Events.on(engine, "collisionStart", ev => {
   for (const p of ev.pairs) {
-    const a = p.bodyA.parent, b = p.bodyB.parent, o = a === stick.body ? b : b === stick.body ? a : null;
+    const a = p.bodyA.parent, b = p.bodyB.parent, who = players().find(st => st.body === a || st.body === b), o = who ? (a === who.body ? b : a) : null;
     const d = o && dyn.find(d => d.body === o && d.con);
-    if (d && !d.held) { Composite.remove(engine.world, d.con); dropString(d); d.con = null; Body.setVelocity(d.body, { x: stick.body.velocity.x * 0.8, y: -2 }); Sound.play("balloonFree", 1); }
+    if (d && !d.held) { Composite.remove(engine.world, d.con); dropString(d); d.con = null; Body.setVelocity(d.body, { x: who.body.velocity.x * 0.8, y: -2 }); Sound.play("balloonFree", 1); }
     // sounds of things bumping into each other: by label and impact speed
     const va = p.bodyA.velocity, vb = p.bodyB.velocity, sp = Math.hypot(va.x - vb.x, va.y - vb.y);
     const lab = [p.bodyA.label, p.bodyB.label];
@@ -263,11 +276,11 @@ Matter.Events.on(engine, "collisionStart", ev => {
   }
 });
 function dropString(d) {
-  stick.pull = null;
+  for (const st of players()) st.pull = null;
   if (!d.str) return;
   const i = solids.indexOf(d.str); if (i >= 0) solids.splice(i, 1);
   d.str = null;
-  for (const h of stick.hands) if (h.pin && h.pin.onStr === d) stick.release(stick.hands.indexOf(h), true);   // the string is gone
+  for (const st of players()) for (const h of st.hands) if (h.pin && h.pin.onStr === d) st.release(st.hands.indexOf(h), true);   // the string is gone
 }
 // The string: follows the balloon, can be climbed, and whoever hangs on it pulls the balloon down.
 function stepString(d) {
@@ -276,8 +289,8 @@ function stepString(d) {
   const dx = kx - it.x, dy = ky - it.y, dist = Math.hypot(dx, dy) || 1, ux = dx / dist, uy = dy / dist;
   Body.setAngle(d.str, 0); Body.scale(d.str, dist / d.slen, 1); d.slen = dist;
   Body.setAngle(d.str, Math.atan2(dy, dx)); Body.setPosition(d.str, { x: it.x + dx / 2, y: it.y + dy / 2 });
-  let held = false, maxD = 0;
-  for (const h of stick.hands) {
+  let held = false, maxD = 0, grounded = true; const holders = [];
+  for (const st of players()) for (const h of st.hands) {
     if (!h.pin) continue;
     if (!h.pin.onStr) {   // newly gripped on the string?
       const t = Math.max(0, Math.min(1, ((h.pin.x - it.x) * ux + (h.pin.y - it.y) * uy) / dist));
@@ -285,6 +298,7 @@ function stepString(d) {
     }
     if (h.pin.onStr === d) {   // the grip slides along with the string
       held = true; h.pin.d = Math.min(h.pin.d, dist - 10); maxD = Math.max(maxD, h.pin.d);
+      if (!holders.includes(st)) { holders.push(st); if (!st.grounded) grounded = false; }
       h.pin.x = it.x + ux * h.pin.d; h.pin.y = it.y + uy * h.pin.d;
       if (h.con) h.con.pointB = { x: h.pin.x, y: h.pin.y };
     }
@@ -292,48 +306,53 @@ function stepString(d) {
   d.held = held;
   // hanging on it pulls the balloon down (never right into the hands); let go and it floats back up
   const before = d.con.length;
-  if (held) d.con.length = Math.min(d.con.length, Math.max(maxD + 45, 40, d.con.length - (stick.grounded ? 0.8 : 1.5)));   // only ever sinks while held
+  if (held) d.con.length = Math.min(d.con.length, Math.max(maxD + 45, 40, d.con.length - (grounded ? 0.8 : 1.5)));   // only ever sinks while held
   else d.con.length = Math.min(it.len, d.con.length + 0.6);
   // pulling the balloon down without climbing: the hands work hand over hand (animation, see Stickman.limbs)
-  return held && d.con.length < before - 0.01 ? { ux, uy } : null;
+  return held && d.con.length < before - 0.01 ? { ux, uy, holders } : null;
 }
 // While riding (or hanging on) a hot air balloon the figure ignores all scenery - only the basket is solid for it.
 function rideFilter() {
-  const h = hotairs.find(x => x.occupied), b = stick.body;
-  if (h && !stick.only) b.parts.forEach(p => (p.collisionFilter.mask = 0x0010));
-  else if (!h && stick.only) b.parts.forEach(p => (p.collisionFilter.mask = 0xFFFFFFFF));
-  stick.only = h ? h.parts : null;
+  for (const st of players()) {
+    const h = hotairs.find(x => x.riders && x.riders.some(r => r.st === st)), b = st.body;
+    if (h && !st.only) b.parts.forEach(p => (p.collisionFilter.mask = 0x0010));
+    else if (!h && st.only) b.parts.forEach(p => (p.collisionFilter.mask = 0xFFFFFFFF));
+    st.only = h ? h.parts : null;
+  }
 }
 // per physics step: lift for balloons, feet push balls, objects that left the picture come back
 let windNow = 0;
 function stepItems() {
   windNow++;
-  if (stick.grounded && bridges.length && Math.abs(stick.body.velocity.x) > 1 && windNow % 26 === 0 && bridges.some(br => br.planks.some(p => Math.abs(p.position.x - stick.body.position.x) < 30 && Math.abs(p.position.y - stick.body.position.y) < 90))) Sound.play("creak", 1);   // rope bridge creaks under foot
+  for (const st of players()) if (st.grounded && bridges.length && Math.abs(st.body.velocity.x) > 1 && windNow % 26 === 0 && bridges.some(br => br.planks.some(p => Math.abs(p.position.x - st.body.position.x) < 30 && Math.abs(p.position.y - st.body.position.y) < 90))) Sound.play("creak", 1);   // rope bridge creaks under foot
   for (const h of hotairs) moveHotAir(h);
   stepPlanes();
   rideFilter();
-  if (stick.only) {   // riding in the hot air balloon: the rider passes through the crate, but still plunges into the marbles (also coming from below)
-    const p = stick.body.position;
-    for (const c of crates) {
-      const inside = p.x > c.it.x + 8 && p.x < c.it.x + c.it.w - 8 && p.y > c.it.y && p.y < c.it.y + c.it.h - 8;
-      if (inside && !c.rideIn) splashCrate(c, p.x);
-      c.rideIn = inside;
-    }
-  } else for (const c of crates) c.rideIn = false;
-  let pulling = null;   // set by whichever balloon string is being pulled down (with several balloons the others must not cancel it)
+  for (const st of players()) {
+    st.rideIn = st.rideIn || new Set();
+    if (st.only) {   // riding in the hot air balloon: the rider passes through the crate, but still plunges into the marbles (also coming from below)
+      const p = st.body.position;
+      for (const c of crates) {
+        const inside = p.x > c.it.x + 8 && p.x < c.it.x + c.it.w - 8 && p.y > c.it.y && p.y < c.it.y + c.it.h - 8;
+        if (inside && !st.rideIn.has(c)) splashCrate(c, p.x);
+        if (inside) st.rideIn.add(c); else st.rideIn.delete(c);
+      }
+    } else st.rideIn.clear();
+  }
+  const pulls = new Map();   // set by whichever balloon string is being pulled down (with several balloons the others must not cancel it)
   for (const c of clouds) { c.x += c.sp; if (c.x - 1.9 * c.it.s > WORLD.w) c.x = -1.9 * c.it.s; }   // slowly drifting right, re-enter on the left
-  if (stick.grounded && bridges.length) {   // the figure stands on planks: they carry its weight (and wobble when it walks)
-    const fx = stick.body.position.x, w = stick.body.mass * 0.0012 * 1.5 * (stick.k > 0 ? stick.k : 1);
+  if (bridges.length) for (const st of players()) if (st.grounded) {   // the figure stands on planks: they carry its weight (and wobble when it walks)
+    const fx = st.body.position.x, w = st.body.mass * 0.0012 * 1.5 * (st.k > 0 ? st.k : 1);
     for (const br of bridges) {
       const near = br.planks.filter(p => Math.abs(p.position.x - fx) < 30).sort((a, b) => Math.abs(a.position.x - fx) - Math.abs(b.position.x - fx)).slice(0, 2);
-      if (near.length && stick.body.position.y < near[0].position.y) for (const p of near) Body.applyForce(p, p.position, { x: stick.body.velocity.x * w * 0.15, y: w / near.length });
+      if (near.length && st.body.position.y < near[0].position.y) for (const p of near) Body.applyForce(p, p.position, { x: st.body.velocity.x * w * 0.15, y: w / near.length });
     }
   }
   let rolling = 0;
   for (const d of [...dyn]) {
     const b = d.body, p = b.position;
     if (b.label === "block") {   // a block that left the picture is tossed back up (with a boing) onto the next surface and can be used again
-      if (stick.carry === b) { /* held in the hand: it travels with the figure */ }
+      if (players().some(st => st.carry === b)) { /* held in the hand: it travels with the figure */ }
       else if (!d.flyUp && (p.y > WORLD.h + 120 || p.x < -120 || p.x > WORLD.w + 120 || p.y < -300)) { relaunchBlock(d); continue; }
       if (d.flyUp && p.y < d.flyUp.ys - d.it.r - 2 && b.velocity.y > -1) { b.collisionFilter.mask = 0xFFFFFFFF; b.frictionAir = 0.02; d.flyUp = null; }
     }
@@ -346,28 +365,30 @@ function stepItems() {
       // a very light breeze: slow, irregular sway (every balloon has its own phase)
       const w = windNow + (d.it.x % 97);
       Body.applyForce(b, p, { x: b.mass * 0.0012 * (0.022 * Math.sin(w * 0.021) + 0.014 * Math.sin(w * 0.057 + 1.3)), y: -b.mass * 0.0012 * (1.5 + 0.03 * Math.sin(w * 0.035)) });
-      if (d.con && d.str) { const r = stepString(d); if (r) pulling = r; }
+      if (d.con && d.str) { const r = stepString(d); if (r) for (const st of r.holders) pulls.set(st, r); }
     }
     if ((b.label === "ball" || b.label === "block") && !b.isStatic && Math.abs(b.velocity.y) < 0.5 && Math.abs(b.velocity.x) > 0.7)
       rolling = Math.max(rolling, Math.min(1, Math.abs(b.velocity.x) / (b.label === "ball" ? 7 : 4)) * (b.label === "ball" ? 1 : 0.7));   // rolling ball / sliding block
     if (b.label === "balloon" && !d.con && p.y > 0 && p.y < WORLD.h && p.x > 0 && p.x < WORLD.w && --d.sq < 0) { d.sq = 120 + Math.random() * 240; Sound.play("squeak", 1); }   // a floating balloon squeaks now and then
     // feet and hands are not Matter bodies: push things they touch
-    const sv = stick.body.velocity;
-    if (b.label !== "block") for (const q of [...stick.feet, ...stick.hands]) {
-      const dx = p.x - q.x, dy = p.y - q.y, dist = Math.hypot(dx, dy), rad = (b.circleRadius || 24) + 4;
-      if (dist < rad && dist > 0.01) {
-        const nx = dx / dist, ny = dy / dist, push = sv.x * nx + sv.y * ny;
-        if (push > 0) Body.setVelocity(b, { x: b.velocity.x + nx * push * 0.9, y: b.velocity.y + ny * push * 0.9 });
+    if (b.label !== "block") for (const st of players()) {
+      const sv = st.body.velocity;
+      for (const q of [...st.feet, ...st.hands]) {
+        const dx = p.x - q.x, dy = p.y - q.y, dist = Math.hypot(dx, dy), rad = (b.circleRadius || 24) + 4;
+        if (dist < rad && dist > 0.01) {
+          const nx = dx / dist, ny = dy / dist, push = sv.x * nx + sv.y * ny;
+          if (push > 0) Body.setVelocity(b, { x: b.velocity.x + nx * push * 0.9, y: b.velocity.y + ny * push * 0.9 });
+        }
       }
     }
   }
   Sound.roll(rolling);
-  stick.pull = pulling ? { t: (stick.pullT = (stick.pullT || 0) + 0.13), ux: pulling.ux, uy: pulling.uy } : null;
+  for (const st of players()) { const pulling = pulls.get(st); st.pull = pulling ? { t: (st.pullT = (st.pullT || 0) + 0.13), ux: pulling.ux, uy: pulling.uy } : null; }
 }
 const snap = () => JSON.stringify({ shapes: level.shapes, items: level.items, spawn: level.spawn });
 function saveUndo() { try { localStorage.setItem("beamer-undo", JSON.stringify(undo)); } catch (e) { undo.splice(0, undo.length >> 1); } }
 function pushUndo() { undo.push(snap()); if (undo.length > 100) undo.shift(); redo = []; saveUndo(); }
-function restoreSnap(s) { Object.assign(level, JSON.parse(s)); rebuild(); stick.respawn(level.spawn); save(); }
+function restoreSnap(s) { Object.assign(level, JSON.parse(s)); rebuild(); players().forEach(st => st.respawn(level.spawn)); save(); }
 function doUndo() {
   const s = undo.pop(); if (!s) { Sound.play("tick", 0.3); return; }
   redo.push(snap()); saveUndo(); restoreSnap(s); Sound.play("tick");
@@ -382,7 +403,7 @@ function commitItem(it) { Sound.play("tick"); pushUndo(); level.items.push(it); 
 function applyScale(v, persist = true) {
   level.scale = v; stick.k = v; if (stick2) stick2.k = v;
   $("scale").value = v; $("scaleval").textContent = v.toFixed(2).replace(/0$/, "") + "x";
-  stick.respawn(level.spawn);
+  players().forEach(st => st.respawn(level.spawn));
   if (persist) save();
 }
 $("titlepos").onchange = e => { const v = TITLE_PRESETS[e.target.value]; if (v) { titleXY = { x: v[0], y: v[1] }; saveTitleXY(); nextUI.preview = 150; } e.target.blur(); };   // preset; Move tool: drag the title freely
@@ -844,7 +865,6 @@ function updateBed() {   // the bed stands on the floor below the start point (s
   }
   bed = null;
 }
-stick.nearBed = () => bed && Math.abs(stick.body.position.x - bed.x) < 55 * stick.k && Math.abs(stick.w(stick.loc.ref).y - (bed.y - stick.STAND)) < 30 * stick.k ? bed : null;
 // start point changed: bed, start point and figure always move together (figure lies in the bed again)
 function moveStart() {
   if (bed) level.spawn = { x: Math.round(bed.x), y: Math.round(bed.y), bed: true };   // start point = the bed, exactly where it was put
@@ -865,7 +885,7 @@ function setupPlayers() {
   stick.group = -1;
   if (!stick2) {
     stick2 = new Stickman(engine); stick2.hair = true; stick2.group = -1;
-    stick2.onSound = (n, v) => (n.startsWith("scream") ? Sound.scream(n, v) : Sound.play(n, v * 0.8));
+    wire(stick2);
   }
   stick2.k = level.scale || 1; stick2.solids = solids; twoP = true;
   const b = bed || level.spawn, S = stick2.k;
@@ -878,7 +898,8 @@ function startIntro() {
 }
 function drawBed(front) {
   if (!bed) return;
-  const S = stick.k, x = bed.x, y = bed.y, sl = stick.sleep && stick.sleep.phase === "sleep";
+  const sleeper = players().find(st => st.sleep && st.sleep.phase === "sleep") || stick;
+  const S = stick.k, x = bed.x, y = bed.y, sl = sleeper.sleep && sleeper.sleep.phase === "sleep";
   ctx.save(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 4; ctx.lineJoin = ctx.lineCap = "round";
   if (!front) {
     ctx.beginPath();
@@ -895,10 +916,10 @@ function drawBed(front) {
     ctx.beginPath(); ctx.moveTo(x + 2 * S, y - 16 * S); ctx.quadraticCurveTo(x + 4 * S, y - 36 * S, x + 24 * S, y - 33 * S);
     ctx.quadraticCurveTo(x + 48 * S, y - 38 * S, x + 70 * S, y - 31 * S); ctx.lineTo(x + 74 * S, y - 16 * S); ctx.closePath();
     ctx.fillStyle = "#000"; ctx.fill(); ctx.stroke();
-    const hd = stick.w(stick.loc.head);
+    const hd = sleeper.w(sleeper.loc.head);
     ctx.fillStyle = "#fff"; ctx.textAlign = "center";
     for (let n = 0; n < 3; n++) {
-      const ph = (stick.sleep.t * 0.007 + n / 3) % 1;
+      const ph = (sleeper.sleep.t * 0.007 + n / 3) % 1;
       ctx.globalAlpha = Math.sin(ph * Math.PI);
       ctx.font = `bold ${Math.round((14 + n * 6) * S)}px sans-serif`;
       ctx.fillText(n ? "Z" : "z", hd.x - 6 * S + ph * 34 * S, hd.y - 24 * S - ph * 56 * S);
@@ -971,18 +992,17 @@ function drawPlane(x, y, s, dir, tilt, prop) {   // little biplane, (x, y) = whe
 }
 // A carried block is not a free ghost: it must not be pushed through lines, walls (crate!) or other blocks.
 // If it would overlap one, the figure is put back to where it last was free (walking into the wall just stops).
-let carryOk = null;
-function carryGuard() {
+function carryGuard(stick = stick1) {
   const c = stick.carry;
-  if (!c || c.label !== "block") { carryOk = null; return; }
+  if (!c || c.label !== "block") { stick.carryOk = null; return; }
   const q = stick.body.position, r = (c.bounds.max.x - c.bounds.min.x) / 2;
   const blocked = (dx, dy) => {   // block rect, a bit smaller, shifted by (dx, dy); the lower part is left out (feet level)
     const reg = { min: { x: c.position.x + dx - r + 3, y: c.position.y + dy - r + 3 }, max: { x: c.position.x + dx + r - 3, y: c.position.y + dy + r - 9 } };
     return Query.region(solids, reg).some(b => b !== c && b.label !== "ladder" && b.collisionFilter.category !== 0x0010 && (b.isStatic || b.label === "block"))   // (not the balloon basket: that one carries us);
   };
-  if (!carryOk) { carryOk = { x: q.x, y: q.y }; return; }
-  if (!blocked(0, 0)) { carryOk = { x: q.x, y: q.y }; return; }
-  const tries = [[carryOk.x - q.x, 0], [0, carryOk.y - q.y], [carryOk.x - q.x, carryOk.y - q.y]];
+  if (!stick.carryOk) { stick.carryOk = { x: q.x, y: q.y }; return; }
+  if (!blocked(0, 0)) { stick.carryOk = { x: q.x, y: q.y }; return; }
+  const tries = [[stick.carryOk.x - q.x, 0], [0, stick.carryOk.y - q.y], [stick.carryOk.x - q.x, stick.carryOk.y - q.y]];
   for (const [dx, dy] of tries) {
     if (!blocked(dx, dy)) {
       Body.translate(stick.body, { x: dx, y: dy });
@@ -1043,9 +1063,9 @@ function buildPlane(it) {
   planes.push(p);
 }
 function stepPlanes() {
-  if (!planes.some(p => stick.seat && stick.seat.pl === p)) Sound.engine(-1);
+  if (!planes.some(p => players().some(st => st.seat && st.seat.pl === p))) Sound.engine(-1);
   for (const p of planes) {
-    const pilot = stick.seat && stick.seat.pl === p, c = pilot && stick.seat.inp ? stick.seat.inp.move : { x: 0, y: 0 };
+    const pst = players().find(st => st.seat && st.seat.pl === p), pilot = !!pst, c = pilot && pst.seat.inp ? pst.seat.inp.move : { x: 0, y: 0 };
     p.t++;
     if (pilot) p.prop += 0.7 + Math.abs(p.vx) * 0.12; else p.prop += Math.max(0, 0.5 - p.t * 0) * (p.onGround ? 0 : 0.5);
     if (pilot) Sound.engine(Math.min(1, Math.hypot(p.vx, p.vy) / 6.5));   // engine drone follows the speed
@@ -1296,7 +1316,7 @@ function drawBanner(n, alpha) {   // the big level title at its position
 }
 function endParty() {
   advancing = true; megaParty = false;
-  const done = ok => { if (!ok) stick.respawn(level.spawn); advancing = false; fellOut = 0; stick.assist = 0; startIntro(); nextUI.banner = 220; Sound.play("respawn"); };   // every level starts asleep in the bed
+  const done = ok => { if (!ok) stick.respawn(level.spawn); advancing = false; for (const st of players()) { st.fellOut = 0; st.assist = 0; }  startIntro(); nextUI.banner = 220; Sound.play("respawn"); };   // every level starts asleep in the bed
   Promise.resolve(window.Levels ? window.Levels.advance() : false).then(done, () => done(false));
 }
 function stepGoal() {
@@ -1336,7 +1356,7 @@ function drawLevelTitle() {
     drawFireworks(); drawConfetti(null, true);
   }
 }
-let last = performance.now(), acc = 0, padTxt = "", pendingJump = false, pendingJump2 = false, fellOut = 0, fallAt = null;
+let last = performance.now(), acc = 0, padTxt = "", pendingJump = false, pendingJump2 = false;
 const IDLE_INP = { move: { x: 0, y: 0 }, aim: { x: 0, y: 0, m: 0 }, hasAim: false, grabL: false, grabR: false, run: false, jump: false, pick: false, usingPad: true, padActive: false, keyActive: false };
 function frame(now) {
   acc += Math.min(100, now - last); last = now;
@@ -1344,58 +1364,54 @@ function frame(now) {
   if (inp.anyPress) Sound.unlock();   // (a gamepad press only counts as a gesture in some browsers)
   if (inp.p2 && inp.p2.jump) pendingJump2 = true;
   if (inp.p2 && inp.p2.anyPress) Sound.unlock();
-  if (twoP && stick2 && inp.p2 && inp.p2.respawn) { const b = bed || level.spawn; stick2.respawn({ x: b.x + 70 * stick2.k, y: b.y - 50 * stick2.k }); Sound.play("respawn"); }
+  if (twoP && stick2 && inp.p2 && inp.p2.respawn) { stick2.fellOut = 0; stick2.assist = 0; stick2.respawn(level.spawn); Sound.play("respawn"); }
   if (inp.jump) pendingJump = true;   // a frame can run without a physics step (120 Hz displays): don't lose the press
   if (inp.menu) setMode(mode === "edit" ? "play" : "edit");
-  if (inp.respawn) { goalT = 0; megaParty = false; fellOut = 0; stick.assist = 0; stick.respawn(level.spawn); Sound.play("respawn"); }
+  if (inp.respawn) { goalT = 0; megaParty = false; stick.fellOut = 0; stick.assist = 0; stick.respawn(level.spawn); Sound.play("respawn"); }
   const txt = inp.usingPad ? "🎮 " + inp.padName.replace(/\(.*?\)/g, "").slice(0, 40) : "no controller - press a button on the Xbox controller";
   const txt2 = twoP && inp.p2 ? txt + "  ·  🎮 2 players" : txt;
   if (txt2 !== padTxt) { padTxt = txt2; $("pad").textContent = txt2; }
   while (acc >= STEP) {
     if (mode === "play") {
       inp.jump = pendingJump; pendingJump = false;
-      if (stick.assist > 0) {
-        if (inp.jump) stick.assist = 0;   // A: let go
-        else {   // hold on with both hands, lean gently towards the wall and keep pulling up
-          Object.assign(inp, stick.assistInput()); inp.run = false; inp.hasAim = false;
-        }
-      }
-      stick.update(inp);
       const inp2 = twoP && stick2 ? { ...IDLE_INP, ...(inp.p2 || {}), jump: pendingJump2 } : null;   // (controller 2 gone mid-level: player 2 just stands)
       pendingJump2 = false;
-      if (inp2) stick2.update(inp2);
+      const act = [[stick, inp], ...(inp2 ? [[stick2, inp2]] : [])];
+      for (const [st, i] of act) {
+        if (st.assist > 0) {
+          if (i.jump) st.assist = 0;   // A: let go
+          else {   // hold on with both hands, lean gently towards the wall and keep pulling up
+            Object.assign(i, st.assistInput()); i.run = false; i.hasAim = false;
+          }
+        }
+        st.update(i);
+      }
       stepItems();
       Engine.update(engine, STEP);
-      stick.fixPenetration();
-      if (inp2) stick2.fixPenetration();
-      carryGuard();
-      stick.limbs(inp);
-      if (inp2) {
-        stick2.limbs(inp2);
-        const q = stick2.body.position;   // fell out of the picture: simply back to the start
-        if (q.y > WORLD.h + 40 || q.x < -80 || q.x > WORLD.w + 80) { const b = bed || level.spawn; stick2.respawn({ x: b.x + 70 * stick2.k, y: b.y - 50 * stick2.k }); Sound.play("respawn"); }
-      }
+      for (const [st, i] of act) { st.fixPenetration(); carryGuard(st); st.limbs(i); }
       stepGoal();
-      const p = stick.body.position;
-      // fell out of the picture: scream, fade away, then respawn with a happy "yip"
-      // (while the rescue climb is running the figure may hang below the picture edge: much bigger margin,
-      //  otherwise a ledge near the bottom would trigger "fell out" again and again)
-      const my = stick.assist > 0 ? 300 : 40, mx = stick.assist > 0 ? 300 : 80;
-      if (!fellOut && !stick.seat && (p.y > WORLD.h + my || p.x < -mx || p.x > WORLD.w + mx)) {
-        fellOut = 70;
-        fallAt = { x: Math.max(0, Math.min(WORLD.w, p.x)), y: Math.min(WORLD.h, p.y) };   // where we left the picture
-        if (!stick.screaming) { stick.screaming = true; Sound.scream("scream", 1); }
-        Sound.scream("screamFade", 1);
-      }
-      if (fellOut && --fellOut === 0) {
-        // instead of teleporting to the start, hang from the nearest ledge and climb back up
-        const edge = Stickman.nearestEdge(level.shapes, fallAt, q => stick.solid(q), stick.k);
-        if (edge) { stick.rescueAt(edge); Sound.play("gasp"); }
-        else { stick.respawn(level.spawn); Sound.play("respawn"); }
-      }
-      if (stick.assist > 0) {   // automatic climbing after a rescue: ends when standing again (or on A / timeout)
-        if (stick.assistDone()) stick.assist = 0;                                        // made it
-        else if (--stick.assist === 0) { stick.respawn(level.spawn); Sound.play("respawn"); }   // gave up: back to start
+      for (const [st] of act) {
+        const p = st.body.position;
+        // fell out of the picture: scream, fade away, then respawn with a happy "yip"
+        // (while the rescue climb is running the figure may hang below the picture edge: much bigger margin,
+        //  otherwise a ledge near the bottom would trigger "fell out" again and again)
+        const my = st.assist > 0 ? 300 : 40, mx = st.assist > 0 ? 300 : 80;
+        if (!st.fellOut && !st.seat && (p.y > WORLD.h + my || p.x < -mx || p.x > WORLD.w + mx)) {
+          st.fellOut = 70;
+          st.fallAt = { x: Math.max(0, Math.min(WORLD.w, p.x)), y: Math.min(WORLD.h, p.y) };   // where we left the picture
+          if (!st.screaming) { st.screaming = true; Sound.scream("scream", 1); }
+          Sound.scream("screamFade", 1);
+        }
+        if (st.fellOut && --st.fellOut === 0) {
+          // instead of teleporting to the start, hang from the nearest ledge and climb back up
+          const edge = Stickman.nearestEdge(level.shapes, st.fallAt, q => st.solid(q), st.k);
+          if (edge) { st.rescueAt(edge); Sound.play("gasp"); }
+          else { st.respawn(level.spawn); Sound.play("respawn"); }
+        }
+        if (st.assist > 0) {   // automatic climbing after a rescue: ends when standing again (or on A / timeout)
+          if (st.assistDone()) st.assist = 0;                                        // made it
+          else if (--st.assist === 0) { st.respawn(level.spawn); Sound.play("respawn"); }   // gave up: back to start
+        }
       }
     }
     acc -= STEP;

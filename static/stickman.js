@@ -699,10 +699,11 @@ class Stickman {
       h.con.length = clamp(h.con.length + dl, this.minLen(h.pin, i), this.REACH);
     }
     if (this.climbCd > 0) this.climbCd--;
-    if (pins && mv.y < -0.4 && this.climbCd === 0 && !pinned.some(h => this.isCeiling(h.pin))) {   // no pulling yourself up through a ceiling
+    const stale = pinned.some(h => !h.pin);   // a hand let go during this step (end of the wall while sliding down): skip the grip steps this frame
+    if (!stale && pins && mv.y < -0.4 && this.climbCd === 0 && !pinned.some(h => this.isCeiling(h.pin))) {   // no pulling yourself up through a ceiling
       const i = pins === 2 ? (this.hands[0].pin.y > this.hands[1].pin.y ? 0 : 1) : this.hands.findIndex(h => h.pin);
       if (this.hands[i].con.length <= 12 * S && this.climbStep(i)) { this.climbCd = 10; this.climbTgt = (this.climbTgt || 0) + Math.PI; }   // each pull = one leg step
-    } else if (pins === 2 && this.hanging && Math.abs(mv.x) > 0.4 && (mv.y > -0.4 || pinned.some(h => this.isCeiling(h.pin))) && this.climbCd === 0) {
+    } else if (!stale && pins === 2 && this.hanging && Math.abs(mv.x) > 0.4 && (mv.y > -0.4 || pinned.some(h => this.isCeiling(h.pin))) && this.climbCd === 0) {
       // hanging with both hands + stick sideways = brachiate hand over hand (monkey bars)
       const d = Math.sign(mv.x), rear = this.hands[0].pin.x * d < this.hands[1].pin.x * d ? 0 : 1;
       const fast = !!inp.run;   // left stick pressed = faster hand over hand: shorter pause, longer reach, hands may swap if one cannot move on
