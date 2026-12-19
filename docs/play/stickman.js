@@ -102,6 +102,7 @@ class Stickman {
   rescueAt(c) {
     const S = this.k;
     this.respawn({ x: c.face + c.out * 14 * S, y: c.top + 42 * S });
+    this.needRelease = false;   // (the rescue grips by itself)
     this.facing = -c.out;
     [0, 1].forEach(i => {
       const q = { x: c.face + c.out * 0.5, y: c.top + (8 + i * 5) * S };
@@ -119,6 +120,7 @@ class Stickman {
     if (this.carry) { const c = this.dropCarry(); this.onCarryLost && this.onCarryLost(c); }   // (respawn, e.g. after falling out of the picture)
     this.crouch = 0; this.picking = false; this.pickT = 0; this.chuteOpen = false;
     this.releaseAll();
+    this.needRelease = true;
     this.mantle = null;
     if (this.screaming) { this.screaming = false; this.snd("screamStop", 1); }
     this.fallT = 0;
@@ -225,6 +227,7 @@ class Stickman {
     }
     for (const p of pts) {
       if (!this.solid(p)) continue;
+      if (this.assist > 0 && Query.point(this.solids, p).every(b => b.label === "ladder")) continue;
       // walk towards the shoulder until we reach the surface
       const q = { x: p.x, y: p.y };
       const d = Vector.normalise(Vector.sub(sh, q));
@@ -258,6 +261,7 @@ class Stickman {
       for (const r of radii) {
         const p0 = { x: sh.x + dx * r, y: sh.y + dy * r };
         if (!this.solid(p0)) continue;
+        if (this.assist > 0 && Query.point(this.solids, p0).every(b => b.label === "ladder")) continue;   // the automatic rescue climb only uses lines / rectangles, never a rope, string or ladder
         // two ways out of the solid: towards the shoulder (wall face) or straight up (top face)
         const toSh = Vector.normalise(Vector.sub(sh, p0));
         const onLadder = Query.point(this.solids, p0).some(b => b.label === "ladder");   // rails: also grip from the side
@@ -632,7 +636,8 @@ class Stickman {
     // After jumping off, grabbing is blocked for a moment so the hands do not snap straight back.
     if (this.noGrab > 0) this.noGrab--;
     const sideways = this.hands.some(h => h.pin) && Math.abs(mv.x) > 0.4 && (inp.grabL || inp.grabR);
-    const want = this.noGrab > 0 ? [false, false] : [inp.grabL || sideways, inp.grabR || sideways];
+    if (this.needRelease && !inp.grabL && !inp.grabR) this.needRelease = false;   // after a respawn the grab button must be let go once before anything is gripped (no automatic climbing up a rope / string)
+    const want = this.noGrab > 0 || this.needRelease ? [false, false] : [inp.grabL || sideways, inp.grabR || sideways];
     for (let i = 0; i < 2; i++) {
       if (want[i] && !this.hands[i].pin) this.tryGrab(i);
       if (!want[i] && this.hands[i].pin) this.release(i);
