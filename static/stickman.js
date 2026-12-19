@@ -620,6 +620,8 @@ class Stickman {
     if (wallHang) {
       const f = Math.sign(wallGrips.reduce((a, b) => a + b, 0));
       if (f && f !== this.facing) { this.facing = f; this.mirrorPose(); }
+    } else if (!this.grounded && this.hands.some(h => h.pin && !this.isCeiling(h.pin))) {
+      // holding a rope / thin vertical grip (hand right at the shoulder line): keep facing it too, the stick cannot turn us away
     } else if (Math.abs(mv.x) > 0.2 && Math.sign(mv.x) !== this.facing) {
       this.facing = Math.sign(mv.x);
       this.mirrorPose();
