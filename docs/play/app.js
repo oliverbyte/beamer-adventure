@@ -879,15 +879,15 @@ function setupPlayers() {
   winner = 0;
   if (!want) {
     if (stick2) { Composite.remove(engine.world, stick2.body); stick2 = null; }
-    stick.group = 0; stick.body.parts.forEach(p => (p.collisionFilter.group = 0)); twoP = false;
+    stick.other = null; twoP = false;
     return;
   }
-  stick.group = -1; stick.body.parts.forEach(p => (p.collisionFilter.group = -1));
   if (!stick2) {
-    stick2 = new Stickman(engine); stick2.hair = true; stick2.group = -1;
+    stick2 = new Stickman(engine); stick2.hair = true;
     wire(stick2);
   }
   stick2.k = level.scale || 1; stick2.solids = solids; twoP = true;
+  stick.other = stick2; stick2.other = stick;   // the figures are solid for each one another (push, hop on top)
   const b = bed || level.spawn, S = stick2.k;
   stick2.respawn({ x: b.x + 70 * S, y: b.y - 50 * S }); stick2.facing = -1;
 }

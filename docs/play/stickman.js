@@ -197,7 +197,8 @@ class Stickman {
 
   // ---------- Ground ----------
   // ground = solid, but a steep / vertical line is a wall, not something to stand on (else the figure "lands" on the line it climbs)
-  groundAt(p) { return Query.point(this.only || this.solids, p).some(b => b.label !== "ladder" && b !== this.carry && !(b.label === "solid" && b.angle && Math.abs(Math.cos(b.angle)) < 0.6)); }
+  onOther(p) { return !!(this.other && this.other.body && !this.only && Query.point([this.other.body], p).length); }   // 2 players: the other figure is solid too (push it, hop onto it)
+  groundAt(p) { return this.onOther(p) || Query.point(this.only || this.solids, p).some(b => b.label !== "ladder" && b !== this.carry && !(b.label === "solid" && b.angle && Math.abs(Math.cos(b.angle)) < 0.6)); }
   groundDist(ref) {
     let best = Infinity;
     const S = this.k;
@@ -209,7 +210,7 @@ class Stickman {
     return best;
   }
   surfaceY(x, y0) {
-    for (let y = y0; y < y0 + 64 * this.k; y += 2) if (this.floor({ x, y })) return y;
+    for (let y = y0; y < y0 + 64 * this.k; y += 2) if (this.floor({ x, y }) || this.onOther({ x, y })) return y;
     return null;
   }
 
