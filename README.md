@@ -62,6 +62,7 @@ re-grips hand over hand - up walls and over top edges.
   `01 …`, `02 …`; numbers sort numerically). When the **last** level's goal is reached the figure gets the **mega celebration**
   (fireworks, confetti, long fanfare - no text) and the sequence starts again with the first level. The current position is shown top left
   (`LEVEL 2 / 5`) and as a big title when a level starts. With only one (or no) saved level the figure just restarts in the bed.
+- **Level title position:** the big title can be dragged with the Move tool (`M`, drag the dashed "LEVEL n" box) or set from presets in the panel; it is remembered in the browser and the same for all levels.
 - **Edit mode stays black:** the background photo is only shown if you press `B`.
 
 ## Experiment: AI-built levels (dropped)

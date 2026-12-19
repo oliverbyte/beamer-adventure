@@ -44,9 +44,12 @@ let bridges = [];             // rope bridges {it, planks, cons}
 let dyn = [];                 // live objects: balls and balloons {it, body, con, gone}
 let mode = "play";            // play | edit | keystone
 let tool = "rect";
-const TITLE_POS = { tl: [40, 30, "left"], tc: [800, 30, "center"], tr: [1560, 30, "right"], ml: [40, 380, "left"], mc: [800, 380, "center"], mr: [1560, 380, "right"], bl: [40, 730, "left"], bc: [800, 730, "center"], br: [1560, 730, "right"] };
-let titlePos = localStorage.getItem("beamer-title-pos");
-if (!TITLE_POS[titlePos]) titlePos = "mc";
+// big level title: free position (global, not per level; Move tool drags it, the panel menu has presets)
+const TITLE_PRESETS = { tl: [300, 30], tc: [800, 30], tr: [1300, 30], ml: [300, 380], mc: [800, 380], mr: [1300, 380], bl: [300, 730], bc: [800, 730], br: [1300, 730] };
+let titleXY = (() => { try { const v = JSON.parse(localStorage.getItem("beamer-title-xy")); if (v && isFinite(v.x) && isFinite(v.y)) return v; } catch (e) { /* default */ } return { x: 800, y: 380 }; })();
+const saveTitleXY = () => localStorage.setItem("beamer-title-xy", JSON.stringify(titleXY));
+const curLevelNo = () => (window.Levels && window.Levels.info() ? window.Levels.info().idx + 1 : 1);
+function titleBox() { ctx.save(); ctx.font = "bold 140px sans-serif"; const w = ctx.measureText(`LEVEL ${curLevelNo()}`).width; ctx.restore(); return { x: titleXY.x - w / 2, y: titleXY.y, w, h: 150 }; }
 let showBg = false;
 let draft = null, hover = null, undo = [], redo = [], drag = null, hoverPick = null;
 try { undo = JSON.parse(localStorage.getItem("beamer-undo") || "[]"); } catch (e) { undo = []; }   // the undo history survives a page reload
@@ -381,8 +384,7 @@ function applyScale(v, persist = true) {
   stick.respawn(level.spawn);
   if (persist) save();
 }
-$("titlepos").value = titlePos;
-$("titlepos").onchange = e => { titlePos = e.target.value; localStorage.setItem("beamer-title-pos", titlePos); nextUI.preview = 150; e.target.blur(); };   // shows a preview in edit mode
+$("titlepos").onchange = e => { const v = TITLE_PRESETS[e.target.value]; if (v) { titleXY = { x: v[0], y: v[1] }; saveTitleXY(); nextUI.preview = 150; } e.target.blur(); };   // preset; Move tool: drag the title freely
 $("scale").oninput = e => applyScale(parseFloat(e.target.value));
 $("scale").onchange = e => e.target.blur();   // give focus back so Space (jump) does not move the slider
 
@@ -683,11 +685,14 @@ function pick(p) {
     if (k >= 0) return { i, kind: "point", k };
   }
   const i = hit(p);
-  return i >= 0 ? { i, kind: "all" } : null;
+  if (i >= 0) return { i, kind: "all" };
+  const tb = titleBox();
+  return p.x >= tb.x && p.x <= tb.x + tb.w && p.y >= tb.y && p.y <= tb.y + tb.h ? { kind: "title" } : null;   // the big level title (global)
 }
 function startDrag(p) {
   const pk = pick(p);
   if (!pk) return;
+  if (pk.kind === "title") { drag = { ...pk, p0: p, o: { ...titleXY } }; canvas.style.cursor = "grabbing"; return; }
   pushUndo();
   if (pk.kind === "scale") { drag = pk; canvas.style.cursor = "grabbing"; return; }
   if (pk.kind === "item") { const it = level.items[pk.i]; drag = { ...pk, p0: p, o: { ...it } }; canvas.style.cursor = "grabbing"; return; }
@@ -697,6 +702,11 @@ function startDrag(p) {
   canvas.style.cursor = "grabbing";
 }
 function doDrag(p) {
+  if (drag.kind === "title") {
+    titleXY = { x: Math.round(Math.max(150, Math.min(WORLD.w - 150, drag.o.x + p.x - drag.p0.x))), y: Math.round(Math.max(0, Math.min(WORLD.h - 150, drag.o.y + p.y - drag.p0.y))) };
+    saveTitleXY(); $("titlepos").value = ""; nextUI.preview = 5;
+    return;
+  }
   if (drag.kind === "scale") {
     const it = level.items[drag.i], n = drag.n;
     if (it.t === "hotair") it.s = Math.max(0.4, Math.min(2.5, Math.round((p.x - it.x) / 52 * 20) / 20));
@@ -1196,6 +1206,9 @@ function render() {
     });
     if (tool === "move") {
       const hl = drag || hoverPick;   // highlight what would be grabbed
+      { const tb = titleBox(), on = hl && hl.kind === "title"; ctx.save(); ctx.setLineDash([10, 8]); ctx.strokeStyle = on ? "#fd5" : "rgba(255,221,85,.55)"; ctx.lineWidth = on ? 3 : 2; ctx.strokeRect(tb.x, tb.y, tb.w, tb.h);
+        ctx.fillStyle = "rgba(255,255,255,.3)"; ctx.font = "bold 140px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillText(`LEVEL ${curLevelNo()}`, titleXY.x, titleXY.y);
+        ctx.font = "16px sans-serif"; ctx.fillStyle = "#fd5"; ctx.fillText("level title - drag", titleXY.x, tb.y + tb.h + 4); ctx.restore(); }
       if (hl && hl.kind === "all") drawShape(level.shapes[hl.i], "#fd5", "rgba(255,220,80,.3)");
       ctx.fillStyle = "#fff";
       for (const s of level.shapes) for (const [x, y] of s.t === "rect" ? rectCorners(s) : s.pts) {
@@ -1233,10 +1246,9 @@ function render() {
 let goalT = 0, partyLen = 240, megaParty = false, advancing = false;
 const GOAL_WAIT = 100, MEGA_PARTY = 900;
 const nextUI = { banner: 0, preview: 0 };   // frames left of the big "LEVEL n / N" title (preview: shown in edit mode after changing its position)
-function drawBanner(n, alpha) {   // the big level title at the chosen position (edit panel: "Level title position")
-  const [x, y, al] = TITLE_POS[titlePos];
+function drawBanner(n, alpha) {   // the big level title at its position
   ctx.save(); ctx.fillStyle = "#fff"; ctx.shadowColor = "#fff"; ctx.shadowBlur = 30; ctx.textBaseline = "top";
-  ctx.globalAlpha = Math.max(0, alpha); ctx.textAlign = al; ctx.font = "bold 140px sans-serif"; ctx.fillText(`LEVEL ${n}`, x, y);
+  ctx.globalAlpha = Math.max(0, alpha); ctx.textAlign = "center"; ctx.font = "bold 140px sans-serif"; ctx.fillText(`LEVEL ${n}`, titleXY.x, titleXY.y);
   ctx.restore();
 }
 function endParty() {
