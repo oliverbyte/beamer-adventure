@@ -553,7 +553,13 @@ class Stickman {
     this.t++;
     if (this.jumpCd > 0) this.jumpCd--;
     if (inp.jump) this.jumpBuf = 8; else if (this.jumpBuf > 0) this.jumpBuf--;   // jump buffer: a press just before landing still counts
-    if (Math.abs(mv.x) > 0.2 && Math.sign(mv.x) !== this.facing) {
+    // hanging on a wall / line / ladder (not under a ceiling): always face the thing we hold, stick sideways does not turn us
+    const wallGrips = this.grounded ? [] : this.hands.map((h, i) => (h.pin && !this.isCeiling(h.pin) ? h.pin.x - this.sh(i).x : 0)).filter(dx => Math.abs(dx) > 3 * S);
+    const wallHang = wallGrips.length > 0;
+    if (wallHang) {
+      const f = Math.sign(wallGrips.reduce((a, b) => a + b, 0));
+      if (f && f !== this.facing) { this.facing = f; this.mirrorPose(); }
+    } else if (Math.abs(mv.x) > 0.2 && Math.sign(mv.x) !== this.facing) {
       this.facing = Math.sign(mv.x);
       this.mirrorPose();
     }
@@ -639,7 +645,7 @@ class Stickman {
     } else if (pins) {
       // Hanging: free pendulum, lightly damped; stick swings, up/down = reel in / let out
       Body.setAngularVelocity(b, b.angularVelocity * 0.96 - wrap(b.angle) * 0.006);
-      Body.applyForce(b, b.position, { x: mv.x * 0.00018 * b.mass, y: 0 });
+      if (!wallHang) Body.applyForce(b, b.position, { x: mv.x * 0.00018 * b.mass, y: 0 });
       const sp = Math.hypot(b.velocity.x, b.velocity.y);
       if (--this.swingT <= 0 && sp > 2.5) { this.snd("swing", clamp(sp / 7, 0.3, 1)); this.swingT = 22; }
     } else {
