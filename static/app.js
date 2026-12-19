@@ -296,18 +296,21 @@ const boatGeo = it => { const s = it.s || 1; return { s, hw: 62 * s, hh: 9 * s }
 function buildBoat(it) {
   const g = boatGeo(it);
   const body = Bodies.rectangle(it.x, it.y - g.hh, 2 * g.hw, 2 * g.hh, { friction: 0.8, frictionStatic: 1, restitution: 0, frictionAir: 0.01, density: 0.0015, label: "boat", collisionFilter: DYN });
-  const px = Bodies.rectangle(it.x, it.y - g.hh, 2 * g.hw, 2 * g.hh, { isStatic: true, label: "waterproxy", collisionFilter: { category: 0x0080, mask: WATER_CAT } });
+  const px = Bodies.rectangle(it.x, it.y - g.hh - 3.5, 2 * g.hw, 2 * g.hh - 7, { isStatic: true, label: "waterproxy", collisionFilter: { category: 0x0080, mask: WATER_CAT } });
   Composite.add(engine.world, [body, px]); solids.push(body);
   boats.push({ it, body, px, phase: 0, row: 0, riders: [], wet: false, dir: 1 });
 }
 function stepBoats() {
   for (const bt of boats) {
     const b = bt.body, p = b.position, g = boatGeo(bt.it);
-    let n = 0, sv = 0;
+    // buoyancy per segment of the hull: the water drops that touch the hull's bottom band lift exactly that part, so a hull that hangs
+    // over the end of the water (a cliff edge) loses its lift there and the engine tips it forward - and it can never float above the water
+    const SEG = 10, ca = Math.cos(b.angle), sa = Math.sin(b.angle), segW = 2 * g.hw / SEG, cntSeg = new Array(SEG).fill(0);
+    let n = 0;
     for (const w of water) {
       if (w.jet) continue;
-      const q = w.b.position;
-      if (Math.abs(q.x - p.x) < g.hw + 16 && q.y > p.y + g.hh - 14 && q.y < p.y + g.hh + 12) { n++; sv += w.b.velocity.x; }
+      const q = w.b.position, dx = q.x - p.x, dy = q.y - p.y, lx = dx * ca + dy * sa, ly = -dx * sa + dy * ca;
+      if (Math.abs(lx) < g.hw + 8 && ly > g.hh - 14 && ly < g.hh + 3) { cntSeg[Math.max(0, Math.min(SEG - 1, Math.floor((lx + g.hw) / segW)))]++; n++; }
     }
     const standing = players().filter(st => st.grounded && !st.seat && Math.abs(st.body.position.x - p.x) < g.hw && st.body.position.y < p.y && st.body.position.y > p.y - 100 * st.k);
     const seated = players().filter(st => st.seat && st.seat.pl.bt === bt), riders = seated.concat(standing);
@@ -316,11 +319,20 @@ function stepBoats() {
     let row = 0; for (const st of seated) row += st.seat.inp && st.seat.inp.move ? st.seat.inp.move.x : 0;   // the seated figures row with the left stick
     row = Math.max(-1, Math.min(1, Math.abs(row) < 0.15 ? 0 : row));
     if (row) bt.dir = row > 0 ? 1 : -1;
-    const wet = Math.min(1, n / 4);
     b.friction = bt.wet ? 0.02 : 0.8; b.frictionStatic = bt.wet ? 0.02 : 1;   // on (even a little) water the hull glides over the floor
-    Body.applyForce(b, p, { x: 0, y: -b.mass * 0.0012 * (1 + 0.6 * standing.length) * (n > 0 ? Math.min(1, 0.85 + n / 12) : 0) });   // never more than its own weight: it floats, it never rises on its own   // even a little water takes (nearly) all the weight off the hull: it glides instead of dragging over the floor
+    const full = 2.5 * g.s, wgt = b.mass * 0.0012 * (1 + 0.6 * standing.length);   // per segment: a trace of water ~0.9 of its share of the weight, a real water layer more than that
+    // On water the hull floats on a thin film just above the ground: a spring/damper per segment keeps ~6 px of clearance (so it glides, never drags,
+    // never rises higher). Where a segment hangs over an edge there is no ground / water under it: that end loses its support and the engine tips the boat.
+    for (let k = 0; k < SEG && bt.wet; k++) {
+      const off = (k + 0.5) * segW - g.hw;
+      let gap = -1;
+      for (let dd = 0; dd <= 34 && gap < 0; dd += 2) if (Query.point(solids, { x: p.x + off * ca - (g.hh + dd) * sa, y: p.y + off * sa + (g.hh + dd) * ca }).some(q => q.isStatic && q.label === "solid")) gap = dd;
+      if (gap < 0) continue;
+      const f = gap > 9 ? 0.85 : gap < 4 ? 1.06 : 0.99;
+      Body.applyForce(b, { x: p.x + off * ca, y: p.y + off * sa }, { x: 0, y: -wgt / SEG * f });
+    }
     let vx = b.velocity.x, vy = b.velocity.y;
-    if (n > 0) { vy = Math.max(vy * 0.95, -0.6); if (!row) vx *= 0.93; }   // the stream does not carry it away: without rowing it comes to rest
+    if (n > 0) { vy = Math.max(vy * 0.9, -1); if (!row) vx *= 0.93; }   // the stream does not carry it away: without rowing it comes to rest
     if (bt.wet && row) { const lim = Math.max(2.8, Math.abs(vx)); vx = Math.max(-lim, Math.min(lim, vx + row * 0.05)); }
     vx = Math.max(-4.5, Math.min(4.5, vx));
     Body.setVelocity(b, { x: vx, y: vy });
@@ -330,20 +342,20 @@ function stepBoats() {
       Body.setPosition(b, { x: bt.it.x, y: bt.it.y - g.hh }); Body.setAngle(b, 0); Body.setAngularVelocity(b, 0); Body.setVelocity(b, { x: 0, y: 0 });
       sparkles.push({ x: bt.it.x, y: bt.it.y - 30, t: 0 }); Sound.play("pling");
     }
-    // it tips over a cliff edge (when more than half of the hull hangs over), but rights itself (firmly in the air) so it lands flat again
-    let sup = 0; const pts = 5;
-    for (let k = 0; k < pts; k++) {
-      const px2 = p.x + (k / (pts - 1) * 2 - 1) * g.hw * 0.95, py2 = p.y + g.hh + 30;
-      if (Query.point(solids, { x: px2, y: py2 }).some(q => q.isStatic && q.label === "solid") || Query.point(solids, { x: px2, y: p.y + g.hh + 3 }).some(q => q.isStatic && q.label === "solid")) sup |= 1 << k;
-    }
-    const cnt = [0, 1, 2, 3, 4].filter(k => sup & (1 << k)).length, leftSup = [0, 1].filter(k => sup & (1 << k)).length, rightSup = [3, 4].filter(k => sup & (1 << k)).length;
-    const air = cnt === 0;
-    let av = b.angularVelocity - (air ? 0.007 : 0.003) * b.angle - (air ? 0.12 : 0.08) * b.angularVelocity;
-    if (cnt > 0 && cnt <= 2 && Math.abs(leftSup - rightSup) >= 1 && (leftSup === 0 || rightSup === 0)) av += (rightSup === 0 ? 1 : -1) * 0.004;   // the overhanging end dips (leaning forward over the edge)
-    if (cnt >= 3) av -= 0.01 * b.angle;
-    if (Math.abs(b.angle) > 0.3) { Body.setAngle(b, Math.sign(b.angle) * 0.3); av = 0; }
+    // the tipping itself is real physics (uneven lift + gravity); a keel-like stabiliser only rights it firmly while it is in the air, so it lands flat
+    const air = n === 0 && Math.abs(b.velocity.y) > 0.3;
+    let av = b.angularVelocity * (air ? 0.88 : 0.97) - (air ? 0.007 : 0) * b.angle;
+    if (Math.abs(b.angle) > 0.4) { Body.setAngle(b, Math.sign(b.angle) * 0.4); av = 0; }
     Body.setAngularVelocity(b, av);
-    Body.setPosition(bt.px, p); Body.setAngle(bt.px, b.angle);
+    Body.setPosition(bt.px, { x: p.x + 3.5 * sa, y: p.y - 3.5 * ca }); Body.setAngle(bt.px, b.angle);   // (7 px gap under the hull: the water flows / lies under it)
+    // nobody may end up under / inside the hull (respawn at a spawn point under it, the boat coming back onto a figure): put them on the deck
+    for (const st of players()) {
+      if (st.seat) continue;
+      const r = st.w(st.loc.ref), dx = r.x - p.x, dy = r.y - p.y, lx = dx * ca + dy * sa, ly = -dx * sa + dy * ca;
+      if (Math.abs(lx) < g.hw && ly > -g.hh - 14 * st.k && ly < g.hh + 70 * st.k) {
+        st.placeRef(p.x + Math.max(-g.hw + 12, Math.min(g.hw - 12, lx)) * ca, p.y - g.hh - 2 - st.STAND, 0); st.lastFree = null;
+      }
+    }
   }
 }
 function drawBoat(it, x, by, phase, bob, ang) {
