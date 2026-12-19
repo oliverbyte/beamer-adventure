@@ -672,7 +672,8 @@ function hit(p) {
 const rectCorners = s => [[s.x, s.y], [s.x + s.w, s.y], [s.x + s.w, s.y + s.h], [s.x, s.y + s.h]];
 // Move tool: what is under the mouse? A line point / rectangle corner (reshape) or a whole shape (move)
 function pick(p) {
-  if (Math.hypot(level.spawn.x - p.x, level.spawn.y - p.y) < 16) return { kind: "spawn" };   // the start position
+  { const bx = bed ? bed.x : level.spawn.x, by = bed ? bed.y : level.spawn.y + 30;   // the bed IS the start-point icon
+    if (Math.abs(p.x - bx) < 55 && p.y > by - 50 && p.y < by + 12) return { kind: "spawn" }; }
   for (let i = level.items.length - 1; i >= 0; i--) {
     const h = itemHandles(level.items[i]).find(h => Math.hypot(h.x - p.x, h.y - p.y) < 11);
     if (h) return { i, kind: "scale", n: h.n };
@@ -704,7 +705,7 @@ function startDrag(p) {
   canvas.style.cursor = "grabbing";
 }
 function doDrag(p) {
-  if (drag.kind === "spawn") { level.spawn = { x: Math.round(p.x), y: Math.round(p.y) }; bed = { x: level.spawn.x, y: level.spawn.y + 30 * stick.k }; return; }   // the bed follows the cursor exactly; on release it settles on the floor
+  if (drag.kind === "spawn") { level.spawn = { x: Math.round(p.x), y: Math.round(p.y) }; bed = { x: level.spawn.x, y: level.spawn.y + 30 * stick.k }; return; }   // (drag: bed under the cursor)
   if (drag.kind === "title") {
     titleXY = { x: Math.round(Math.max(150, Math.min(WORLD.w - 150, drag.o.x + p.x - drag.p0.x))), y: Math.round(Math.max(0, Math.min(WORLD.h - 150, drag.o.y + p.y - drag.p0.y))) };
     saveTitleXY(); $("titlepos").value = ""; nextUI.preview = 5;
@@ -1240,12 +1241,10 @@ function render() {
       drawShape({ t: "rect", x: Math.min(draft.x0, draft.x1), y: Math.min(draft.y0, draft.y1), w: Math.abs(draft.x1 - draft.x0), h: Math.abs(draft.y1 - draft.y0) }, "#fd5", "rgba(255,220,80,.25)");
     }
     if (draft && draft.t === "line") drawShape({ t: "line", pts: [...draft.pts, [draft.cur.x, draft.cur.y]] }, "#fd5", "");
-    ctx.fillStyle = "#fd5"; ctx.beginPath(); ctx.arc(level.spawn.x, level.spawn.y, 7, 0, 7); ctx.fill();
-    ctx.font = "16px sans-serif"; ctx.fillText("Start", level.spawn.x + 12, level.spawn.y + 5);
   } else if (showBg && bgEl) drawCover(bgEl, 0.3);
   if (mode !== "keystone") drawItems();
   if (mode !== "keystone") drawBed(false);
-  stick.draw(ctx);
+  if (mode !== "edit") stick.draw(ctx);   // edit mode: the bed alone marks the start point
   if (mode !== "keystone") drawBed(true);
   if (mode === "play") drawLevelTitle();
   else if (mode === "edit" && nextUI.preview > 0) { drawBanner((window.Levels && window.Levels.info() ? window.Levels.info().idx + 1 : 1), Math.min(1, nextUI.preview / 20)); nextUI.preview--; }
