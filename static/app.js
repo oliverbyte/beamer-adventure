@@ -378,6 +378,8 @@ function applyScale(v, persist = true) {
   stick.respawn(level.spawn);
   if (persist) save();
 }
+$("titlepos").value = titlePos;
+$("titlepos").onchange = e => { titlePos = e.target.value; localStorage.setItem("beamer-title-pos", titlePos); nextUI.preview = 150; e.target.blur(); };   // shows a preview in edit mode
 $("scale").oninput = e => applyScale(parseFloat(e.target.value));
 $("scale").onchange = e => e.target.blur();   // give focus back so Space (jump) does not move the slider
 
@@ -1216,6 +1218,7 @@ function render() {
   stick.draw(ctx);
   if (mode !== "keystone") drawBed(true);
   if (mode === "play") drawLevelTitle();
+  else if (mode === "edit" && nextUI.preview > 0) { drawBanner((window.Levels && window.Levels.info() ? window.Levels.info().idx + 1 : 1), Math.min(1, nextUI.preview / 20)); nextUI.preview--; }
   if (mode === "play") {   // mask zones (e.g. the TV): nothing is projected there - not the figure, not the balloon, nothing
     ctx.fillStyle = "#000";
     for (const it of level.items) if (it.t === "mask") ctx.fillRect(it.x, it.y, it.w, it.h);
@@ -1226,7 +1229,16 @@ function render() {
 // ---- goal: celebration; then the next saved level (alphabetical order) starts in the bed. After the LAST level: mega celebration, then level 1 again
 let goalT = 0, partyLen = 240, megaParty = false, advancing = false;
 const GOAL_WAIT = 100, MEGA_PARTY = 900;
-const nextUI = { banner: 0 };   // frames left of the big "LEVEL n / N" title
+const nextUI = { banner: 0, preview: 0 };   // frames left of the big "LEVEL n / N" title (preview: shown in edit mode after changing its position)
+const TITLE_POS = { tl: [40, 30, "left"], tc: [800, 30, "center"], tr: [1560, 30, "right"], ml: [40, 380, "left"], mc: [800, 380, "center"], mr: [1560, 380, "right"], bl: [40, 730, "left"], bc: [800, 730, "center"], br: [1560, 730, "right"] };
+let titlePos = localStorage.getItem("beamer-title-pos");
+if (!TITLE_POS[titlePos]) titlePos = "mc";
+function drawBanner(n, alpha) {   // the big level title at the chosen position (edit panel: "Level title position")
+  const [x, y, al] = TITLE_POS[titlePos];
+  ctx.save(); ctx.fillStyle = "#fff"; ctx.shadowColor = "#fff"; ctx.shadowBlur = 30; ctx.textBaseline = "top";
+  ctx.globalAlpha = Math.max(0, alpha); ctx.textAlign = al; ctx.font = "bold 140px sans-serif"; ctx.fillText(`LEVEL ${n}`, x, y);
+  ctx.restore();
+}
 function endParty() {
   advancing = true; megaParty = false;
   const done = ok => { if (!ok) stick.respawn(level.spawn); advancing = false; fellOut = 0; stick.assist = 0; startIntro(); nextUI.banner = 220; Sound.play("respawn"); };   // every level starts asleep in the bed
@@ -1252,11 +1264,7 @@ function drawLevelTitle() {
   ctx.save(); ctx.fillStyle = "#fff"; ctx.shadowColor = "#fff"; ctx.shadowBlur = 10; ctx.textBaseline = "top";
   if (info) {
     ctx.globalAlpha = 0.75; ctx.font = "bold 26px sans-serif"; ctx.fillText(`LEVEL ${info.idx + 1} / ${info.n}`, 22, 18);
-    if (nextUI.banner > 0) {
-      const a = Math.min(1, nextUI.banner / 40, (220 - nextUI.banner) / 30);
-      ctx.globalAlpha = Math.max(0, a); ctx.textAlign = "center"; ctx.font = "bold 140px sans-serif"; ctx.shadowBlur = 30;
-      ctx.fillText(`LEVEL ${info.idx + 1}`, WORLD.w / 2, WORLD.h / 2 - 70);
-    }
+    if (nextUI.banner > 0) drawBanner(info.idx + 1, Math.min(1, nextUI.banner / 40, (220 - nextUI.banner) / 30));
   }
   if (nextUI.banner > 0) nextUI.banner--;
   ctx.restore();
