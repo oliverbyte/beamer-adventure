@@ -32,10 +32,11 @@ controller (stick, button) or a key it wakes up and stands (with a short yawn if
 | Xbox | Action |
 |---|---|
 | Left stick | walk / swing while hanging; up = pull up, down = let down (under a ceiling line up does nothing; on a wall/line/ladder the figure always faces what it holds) |
-| Press left stick (L3) | run while walking; running jumps go much farther (keyboard: `Q`) |
+| Press left stick (L3) | run while walking; running jumps go much farther; hanging along a line: faster hand over hand (keyboard: `Q`) |
 | Right stick | reach the hands in that direction |
 | A | jump (while hanging: let go and jump off) |
 | RT | action button (so A + RT work with one thumb/finger each). Hold: grab with both hands (lines, ladders, balloon strings; release = let go). Tap: crouch, pick up the nearest marble (small ball, only if one is really within reach) and stand up holding it; tap again: let go; next to the bed: lie down and sleep (move the stick to wake up); next to a parachute: put it on (RT again: put it down), then `RB` (keyboard `X`) in mid-air opens / closes it and you glide down (keyboard: `C`) |
+| RB | use what you carry: open / close the parachute in mid-air, play the trumpet (right stick = note); keyboard `X` |
 | Y | back to spawn |
 | Start | toggle edit mode |
 
