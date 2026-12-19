@@ -675,7 +675,8 @@ class Stickman {
     } else if (pins === 2 && this.hanging && Math.abs(mv.x) > 0.4 && (mv.y > -0.4 || pinned.some(h => this.isCeiling(h.pin))) && this.climbCd === 0) {
       // hanging with both hands + stick sideways = brachiate hand over hand (monkey bars)
       const d = Math.sign(mv.x), rear = this.hands[0].pin.x * d < this.hands[1].pin.x * d ? 0 : 1;
-      if (this.traverseStep(rear, d)) { this.climbCd = 8; this.climbTgt = (this.climbTgt || 0) + Math.PI * 0.6; }
+      if (this.traverseStep(rear, d)) { this.climbCd = inp.run ? 4 : 8;   // left stick pressed = faster hand over hand
+        this.climbTgt = (this.climbTgt || 0) + Math.PI * 0.6; }
     }
 
     // mantle (press-up): hands are on a top surface and we are fully pulled in. Scripted like a real climb-up:
