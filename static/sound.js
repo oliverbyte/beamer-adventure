@@ -218,6 +218,22 @@ const Sound = (() => {
     lastPlayed[name] = now;
     FX[name](Math.max(0, Math.min(1.5, v)));
   }
+  // Trumpet: a brassy note at frequency f (sawtooth + a softer square an octave down, filter opens like a breath, slight vibrato)
+  function horn(f) {
+    if (muted) return;
+    init();
+    if (!ac || ac.state !== "running") return;
+    const t = ac.currentTime, dur = 0.55;
+    const o1 = ac.createOscillator(), o2 = ac.createOscillator(), lfo = ac.createOscillator(), lg = ac.createGain();
+    const flt = ac.createBiquadFilter(), g = ac.createGain();
+    o1.type = "sawtooth"; o2.type = "square"; o1.frequency.value = f; o2.frequency.value = f / 2;
+    lfo.frequency.value = 5.5; lg.gain.value = f * 0.012; lfo.connect(lg); lg.connect(o1.frequency); lg.connect(o2.frequency);
+    flt.type = "lowpass"; flt.Q.value = 2; flt.frequency.setValueAtTime(500, t); flt.frequency.exponentialRampToValueAtTime(2600, t + 0.09); flt.frequency.exponentialRampToValueAtTime(1400, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.1, t + 0.05); g.gain.setValueAtTime(0.1, t + dur - 0.2); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    const m2 = ac.createGain(); m2.gain.value = 0.35;
+    o1.connect(flt); o2.connect(m2); m2.connect(flt); flt.connect(g); g.connect(master);
+    for (const o of [o1, o2, lfo]) { o.start(t); o.stop(t + dur + 0.02); }
+  }
   // Biplane engine: a continuous putt-putt drone whose pitch, putt rate and wind noise follow the speed.
   // Sound.engine(level) with level 0..1 (idle .. full speed), a negative level switches it off.
   let eng = null;
@@ -287,5 +303,5 @@ const Sound = (() => {
     muted = false; voice = null; testMode = true;
     return { fx: FX, screamStart, screamStop, flavour: i => (forceK = i) };
   }
-  return { play, scream, engine, roll, unlock, toggleMute, status, _test };
+  return { play, horn, scream, engine, roll, unlock, toggleMute, status, _test };
 })();

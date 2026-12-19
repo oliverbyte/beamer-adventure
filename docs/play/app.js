@@ -22,6 +22,13 @@ function wire(st) {   // everything a figure needs from the world; the same for 
     if (c) c.taken = true;
     return !!c;
   };
+  st.takeHorn = () => {   // RT near a lying trumpet: pick it up (only one player can have it)
+    const r = st.w(st.loc.ref), S = st.k;
+    const c = horns.find(c => !c.taken && Math.abs(c.it.x - r.x) < 40 * S && Math.abs(c.it.y - r.y) < 70 * S);
+    if (c) c.taken = true;
+    return !!c;
+  };
+  st.dropItem = (kind, x, y) => (kind === "horn" ? horns : chutes).push({ it: { t: kind === "horn" ? "trumpet" : "parachute", x: Math.round(x), y: Math.round(y) }, taken: false });   // swapped away: lies here for anyone
   st.onCarryLost = c => {   // the figure respawned while holding a block: if that was out of the picture, the block comes back too
     const d = dyn.find(q => q.body === c);
     if (d && c.label === "block" && (c.position.y > WORLD.h - 10 || c.position.x < 0 || c.position.x > WORLD.w)) relaunchBlock(d);
@@ -30,6 +37,7 @@ function wire(st) {   // everything a figure needs from the world; the same for 
   st.nearBed = () => bed && Math.abs(st.body.position.x - bed.x) < 55 * st.k && Math.abs(st.w(st.loc.ref).y - (bed.y - st.STAND)) < 30 * st.k ? bed : null;
   st.onSound = (name, v) => {
     if (name.startsWith("scream")) return Sound.scream(name, v);
+    if (name === "horn") return Sound.horn(v);
     Sound.play(name, v);
     if (name === "land") {   // landed INSIDE a crate (jumped in): marbles fly
       const p = st.body.position;
@@ -43,6 +51,7 @@ let level = { shapes: [], spawn: { x: 800, y: 300 }, keystone: [[0, 0], [1, 0], 
 let solids = [];
 let hotairs = [];             // hot air balloons {it, x, y, vx, dir, parts}
 let planes = [];              // biplanes {it, x, y (wheel line), vx, vy, dir, onGround, s}
+let horns = [];               // trumpets lying around {it, taken}
 let chutes = [];              // parachutes lying around {it, taken}
 let clouds = [];              // drifting clouds {it, x}
 let crates = [];              // marble crates {it, lid, open}
@@ -113,7 +122,7 @@ function rebuild() {
   // balls and balloons
   for (const d of dyn) { Composite.remove(engine.world, d.body); d.con && Composite.remove(engine.world, d.con); }
   dyn = [];
-  crates = []; clouds = []; hotairs = []; chutes = []; planes = [];
+  crates = []; clouds = []; hotairs = []; chutes = []; horns = []; planes = [];
   for (const b of bridges) Composite.remove(engine.world, [...b.planks, ...b.cons]);
   bridges = [];
   for (const it of level.items) {
@@ -127,6 +136,7 @@ function rebuild() {
     else if (it.t === "crate") buildCrate(it);
     else if (it.t === "hotair") buildHotAir(it);
     else if (it.t === "parachute") chutes.push({ it, taken: false });
+    else if (it.t === "trumpet") horns.push({ it, taken: false });
     else if (it.t === "plane") buildPlane(it);
     else if (it.t === "cloud") { const r = rng(cloudSeed(it) + 99); clouds.push({ it, x: it.x, sp: 0.06 + r() * 0.3 }); }
     else if (it.t === "bridge") buildBridge(it);
@@ -528,7 +538,7 @@ addEventListener("resize", layout);
 
 // ---------------------------------------------------------------- Modes
 const HELP = {
-  play: "Left stick: walk (press it: run) / swing · Right stick: reach hands\nA: jump · RT = action: hold to grab a line / ladder / balloon string (in the air or hanging, release to let go) · tap: crouch + pick up a marble, tap again: drop it · tap at the bed: lie down · tap near a parachute: put it on, tap in mid-air: open / close it · Y: back to start · 2 controllers = 2 player race (player 2 has long hair; first at the flag wins the level) · reach the finish flag (bottom right): cheering, then the next saved level starts in the bed · Start button: edit mode\n(Keyboard: WASD, Space, C = action like RT, hold a mouse button = grab) · R: reload page",
+  play: "Left stick: walk (press it: run) / swing · Right stick: reach hands\nA: jump · RT = action: hold to grab a line / ladder / balloon string (in the air or hanging, release to let go) · tap: crouch + pick up a marble, tap again: drop it · tap at the bed: lie down · tap near a parachute: put it on, tap in mid-air: open / close it · tap near a trumpet: pick it up (one thing at a time, the old one drops), tap to play (right stick = note) · Y: back to start · 2 controllers = 2 player race (player 2 has long hair; first at the flag wins the level) · reach the finish flag (bottom right): cheering, then the next saved level starts in the bed · Start button: edit mode\n(Keyboard: WASD, Space, C = action like RT, hold a mouse button = grab) · R: reload page",
   edit: "Draw the surfaces the figure may walk on and climb.\nRight click = erase · Cmd+Z = undo, Cmd+Shift+Z = redo · B = show the background picture (edit mode stays black) · Tab/Start = back to play · K = calibrate projector · Shift+R = reload page",
   keystone: "Drag the four corners until the image fits the wall.\nK = done",
 };
@@ -633,6 +643,7 @@ addEventListener("keydown", e => {
     else if (e.code === "KeyW") setTool("cloud");
     else if (e.code === "KeyJ") setTool("hotair");
     else if (e.code === "KeyU") setTool("parachute");
+    else if (e.code === "Digit1") setTool("trumpet");
     else if (e.code === "KeyE") setTool("goal");
     else if (e.code === "KeyT") setTool("block");
     else if (e.code === "KeyI") setTool("plane");
@@ -658,6 +669,7 @@ function itemHit(p) {
     const it = level.items[i];
     if (it.t === "hotair" ? (() => { const g = hotGeo(it, it.x, it.y); return Math.hypot(p.x - g.C.x, p.y - g.C.y) < g.R || (Math.abs(p.x - it.x) < g.hw && p.y > it.y - g.wall && p.y < it.y + 6); })()
       : it.t === "parachute" ? Math.hypot(p.x - it.x, p.y - it.y + 10) < 24
+      : it.t === "trumpet" ? Math.abs(p.x - it.x) < 32 && p.y > it.y - 28 && p.y < it.y + 8
       : it.t === "goal" ? Math.abs(p.x - it.x) < 40 && p.y > it.y - 110 && p.y < it.y + 8
       : it.t === "cloud" ? Math.abs(p.x - it.x) < 1.7 * it.s && Math.abs(p.y - it.y) < 0.9 * it.s
       : it.t === "plane" ? Math.abs(p.x - it.x) < 60 * (it.s || 1) && p.y > it.y - 75 * (it.s || 1) && p.y < it.y + 6
@@ -678,7 +690,7 @@ function itemHit(p) {
 function itemHandles(it) {
   if (it.t === "hotair") { const g = hotGeo(it, it.x, it.y); return [{ n: "s", x: it.x + g.R, y: g.C.y }]; }
   if (it.t === "cloud") return [{ n: "s", x: it.x + 1.6 * it.s, y: it.y + 0.3 * it.s }];
-  if (it.t === "parachute" || it.t === "goal") return [];
+  if (it.t === "parachute" || it.t === "trumpet" || it.t === "goal") return [];
   if (it.t === "crate" || it.t === "mask") return [{ n: "br", x: it.x + it.w, y: it.y + it.h }];
   if (it.t === "bridge") return [{ n: "a", x: it.x1, y: it.y1 }, { n: "b", x: it.x2, y: it.y2 }];
   if (it.t === "plane") return [{ n: "s", x: it.x + 62 * (it.s || 1) * (it.dir || 1), y: it.y }];
@@ -792,7 +804,7 @@ canvas.addEventListener("mousedown", e => {
   const p = toWorld(e);
   if (e.button === 2 || tool === "erase") return erase(p);
   if (e.button !== 0) return;
-  if (["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "parachute", "goal", "mask", "block", "plane"].includes(tool)) draft = { t: tool, x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+  if (["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "parachute", "trumpet", "goal", "mask", "block", "plane"].includes(tool)) draft = { t: tool, x0: p.x, y0: p.y, x1: p.x, y1: p.y };
   else if (tool === "rect") draft = { t: "rect", x0: p.x, y0: p.y, x1: p.x, y1: p.y };
   else if (tool === "line") {
     if (!draft) draft = { t: "line", pts: [], cur: p };
@@ -823,7 +835,7 @@ addEventListener("mousemove", e => {
 const mm = {};
 addEventListener("mouseup", () => {
   if (drag) { const wasSpawn = drag.kind === "spawn"; drag = null; canvas.style.cursor = "grab"; rebuild(); if (wasSpawn) moveStart(); save(); }
-  if (mode === "edit" && draft && ["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "parachute", "goal", "mask", "block", "plane"].includes(draft.t)) {
+  if (mode === "edit" && draft && ["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "parachute", "trumpet", "goal", "mask", "block", "plane"].includes(draft.t)) {
     const d = draft, dx = d.x1 - d.x0, dy = d.y1 - d.y0; draft = null;
     if (d.t === "hotair") commitItem({ t: "hotair", x: Math.round(d.x0), y: Math.round(d.y0), s: Math.max(0.4, Math.min(2.5, Math.round(Math.hypot(dx, dy) / 52 * 20) / 20 || 1)) });
     else if (d.t === "cloud") commitItem({ t: "cloud", seed: d.seed || Math.floor(Math.random() * 1e6), x: Math.round(d.x0), y: Math.round(d.y0), s: Math.max(20, Math.min(160, Math.round(Math.hypot(dx, dy)) || 60)) });
@@ -841,6 +853,7 @@ addEventListener("mouseup", () => {
       commitItem({ t: "ladder", x: Math.round(d.x0 - 23), y: Math.round(dy < 0 ? d.y0 - h : d.y0), w: 46, h });
     } else if (d.t === "ball") commitItem({ t: "ball", x: Math.round(d.x0), y: Math.round(d.y0), r: Math.max(14, Math.min(90, Math.round(Math.hypot(dx, dy)) || 28)) });
     else if (d.t === "parachute") commitItem({ t: "parachute", x: Math.round(d.x0), y: Math.round(d.y0) });
+    else if (d.t === "trumpet") commitItem({ t: "trumpet", x: Math.round(d.x0), y: Math.round(d.y0) });
     else if (d.t === "goal") { Sound.play("tick"); pushUndo(); level.items = level.items.filter(i => i.t !== "goal"); level.items.push({ t: "goal", x: Math.round(d.x0), y: Math.round(d.y0) }); rebuild(); save(); }   // only one goal per level
     else commitItem({ t: "balloon", x: Math.round(d.x0), y: Math.round(d.y0), len: Math.max(60, Math.min(500, Math.round(-dy) || 140)) });
   }
@@ -1094,6 +1107,13 @@ function stepPlanes() {
     p.tilt += ((p.onGround ? 0 : Math.max(-0.5, Math.min(0.5, p.vy * 0.12))) - p.tilt) * 0.1;
   }
 }
+function drawTrumpetItem(x, y) {   // trumpet lying on the ground (x,y = ground point)
+  ctx.save(); ctx.translate(x - 20, y - 9); ctx.strokeStyle = "#fff"; ctx.fillStyle = "#000"; ctx.lineWidth = 3; ctx.lineJoin = ctx.lineCap = "round"; ctx.shadowColor = "rgba(255,255,255,.5)"; ctx.shadowBlur = 8;
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(28, 0); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(15, -6, 8, 5, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(28, -2); ctx.lineTo(42, -10); ctx.lineTo(42, 10); ctx.lineTo(28, 2); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
 function drawChutePack(x, y) {   // folded parachute lying on the ground (x,y = ground point)
   ctx.save(); ctx.fillStyle = "#000"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.shadowColor = "rgba(255,255,255,.5)"; ctx.shadowBlur = 8;
   ctx.beginPath(); ctx.roundRect(x - 13, y - 20, 26, 20, 5); ctx.fill(); ctx.stroke();
@@ -1203,6 +1223,7 @@ function drawItems() {
     for (const c of clouds) drawCloud(c.x, c.it.y, c.it.s, cloudSeed(c.it));
     for (const h of hotairs) drawHotAir(h.it, h.x, h.y);
     for (const c of chutes) if (!c.taken) drawChutePack(c.it.x, c.it.y);
+    for (const c of horns) if (!c.taken) drawTrumpetItem(c.it.x, c.it.y);
     for (const it of level.items) if (it.t === "goal") { drawGoal(it.x, it.y, goalT > 0); if (goalT > 0 && !megaParty) drawConfetti(it); }
     for (const c of crates) drawCrate(c.it);
     for (const b of bridges) drawBridge(b.it, b.planks);
@@ -1218,6 +1239,7 @@ function drawItems() {
     else if (it.t === "ball") drawBall(it.x, it.y, it.r, 0);
     else if (it.t === "hotair") drawHotAir(it, it.x, it.y);
     else if (it.t === "parachute") drawChutePack(it.x, it.y);
+    else if (it.t === "trumpet") drawTrumpetItem(it.x, it.y);
     else if (it.t === "goal") drawGoal(it.x, it.y, false);
     else if (it.t === "block") drawBlock(it.x, it.y, it.r, 0);
     else if (it.t === "plane") drawPlane(it.x, it.y, it.s || 1, it.dir || 1, 0, 0);
@@ -1227,11 +1249,12 @@ function drawItems() {
     else if (it.t === "bridge") drawBridge(it, null);
     else drawBalloon(it.x, it.y, { x: it.x, y: it.y - it.len }, true, it.r || 24);
   }
-  if (mode === "edit" && draft && draft.x0 !== undefined && ["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "parachute", "goal", "mask", "block", "plane"].includes(draft.t)) {
+  if (mode === "edit" && draft && draft.x0 !== undefined && ["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "parachute", "trumpet", "goal", "mask", "block", "plane"].includes(draft.t)) {
     ctx.globalAlpha = 0.6;
     const dx = draft.x1 - draft.x0, dy = draft.y1 - draft.y0;
     if (draft.t === "ladder") { const h = Math.max(90, Math.abs(dy)); drawLadder({ x: draft.x0 - 23, y: dy < 0 ? draft.y0 - h : draft.y0, w: 46, h }); }
     else if (draft.t === "parachute") drawChutePack(draft.x0, draft.y0);
+    else if (draft.t === "trumpet") drawTrumpetItem(draft.x0, draft.y0);
     else if (draft.t === "goal") drawGoal(draft.x0, draft.y0, false);
     else if (draft.t === "plane") drawPlane(draft.x0, draft.y0, Math.max(0.5, Math.min(2, Math.hypot(dx, dy) / 62 || 1)), dx < 0 ? -1 : 1, 0, 0);
     else if (draft.t === "block") drawBlock(draft.x0, draft.y0, Math.max(12, Math.min(60, Math.hypot(dx, dy) / 2 || 18)), 0);

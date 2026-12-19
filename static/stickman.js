@@ -37,7 +37,7 @@ class Stickman {
     this.blink = 0;
     this.k = 1;            // figure scale (set from the level)
     this.onSound = null;   // set by the app: (name, volume) => play a sound effect
-    this.carry = null; this.crouch = 0; this.picking = false; this.pickables = null; this.pickT = 0; this.pickPrev = false; this.chuteWorn = false; this.chuteOpen = false; this.takeChute = null; this.seat = null; this.nearPlane = null; this.chuteSway = 0;   // action button (RT): crouch, pick up / drop small things (marbles)
+    this.carry = null; this.crouch = 0; this.picking = false; this.pickables = null; this.pickT = 0; this.pickPrev = false; this.chuteWorn = false; this.chuteOpen = false; this.takeChute = null; this.horn = false; this.hornT = 0; this.hornI = 0; this.takeHorn = null; this.seat = null; this.nearPlane = null; this.chuteSway = 0;   // action button (RT): crouch, pick up / drop small things (marbles)
     this.sleep = null; this.wakeQueue = [];   // intro: lying in bed, snoring -> wakes up -> yawns, stretches
     this.fallT = 0; this.screaming = false; this.assist = 0; this.assistTop = 0; this.mantle = null;
     this.airT = 0; this.swingT = 0; this.stepUp = [false, false]; this.stompUp = [false, false];
@@ -445,10 +445,13 @@ class Stickman {
     } else if (press && this.chuteWorn && !this.grounded && !pins && !this.locked()) {
       this.chuteOpen = !this.chuteOpen; this.snd("chute");   // parachute: open / cut away in mid-air
     } else if (press && ok) {
-      if (!this.chuteWorn && this.takeChute && this.takeChute()) { this.chuteWorn = true; this.snd("grab"); }   // found a parachute: put it on
-      else if (this.pickables) {   // first tap: crouch and reach for a marble - only if one is really within reach
+      // only one thing can be carried (parachute OR trumpet): picking up another drops the old one right here, for anyone to take
+      if (!this.chuteWorn && this.takeChute && this.takeChute()) { this.dropHeld("horn"); this.chuteWorn = true; this.snd("grab"); }   // found a parachute: put it on
+      else if (!this.horn && this.takeHorn && this.takeHorn()) { this.dropHeld("chute"); this.horn = true; this.snd("grab"); }   // found a trumpet: pick it up (only one player can)
+      else {
         const r = this.w(this.loc.ref);
-        if (this.pickables().some(c => Math.abs(c.position.x - r.x) < 80 * S && Math.abs(c.position.y - r.y) < 70 * S)) this.pickT = 80;
+        if (this.pickables && this.pickables().some(c => Math.abs(c.position.x - r.x) < 80 * S && Math.abs(c.position.y - r.y) < 70 * S)) this.pickT = 80;   // first tap: crouch and reach for a marble - only if one is really within reach
+        else if (this.horn && !this.carry) this.toot(inp);   // nothing to pick up: play the trumpet
       }
     }
     if (!ok) this.pickT = 0;
@@ -472,9 +475,23 @@ class Stickman {
         }
       }
     }
+    if (this.hornT > 0) this.hornT--;
     this.picking = this.pickT > 0 || !!this.carry;   // front hand reaches / holds
     this.crouch += ((this.pickT > 0 ? 1 : 0) - this.crouch) * 0.2;
     if (this.crouch < 0.02) this.crouch = 0;
+  }
+  // put the carried parachute / trumpet down at our feet (kind = what we are holding)
+  dropHeld(kind) {
+    if (kind === "horn" ? !this.horn : !this.chuteWorn) return;
+    const r = this.w(this.loc.ref), gd = this.groundDist(r);
+    if (kind === "horn") this.horn = false; else { this.chuteWorn = false; this.chuteOpen = false; }
+    if (this.dropItem) this.dropItem(kind, r.x + this.facing * 4 * this.k, r.y + (isFinite(gd) ? gd : this.STAND));
+  }
+  // trumpet: the right stick picks the note (up = higher); without it a little tune plays
+  toot(inp) {
+    const TUNE = [0, 4, 7, 4, 0, 2, 4, 2, 7, 9, 7, 4], SC = [0, 2, 4, 5, 7, 9, 11, 12];
+    const semi = inp.hasAim && inp.aim ? SC[Math.max(0, Math.min(7, Math.round((0.5 - inp.aim.y * 0.5) * 7)))] : TUNE[this.hornI++ % TUNE.length];
+    this.hornT = 32; this.snd("horn", 261.63 * Math.pow(2, semi / 12));
   }
   // where the front hand goes while B is held: to the nearest pickable thing, or (carrying) in front of the body
   pickHand(sh) {
@@ -826,6 +843,23 @@ class Stickman {
       }
     });
   }
+  // the trumpet: at the mouth while playing (with a rising note), otherwise held loosely in the front hand
+  drawHorn(ctx, head) {
+    const S = this.k, f = this.facing, playing = this.hornT > 0;
+    let x, y, a;
+    if (playing) { x = head.x + f * 8 * S; y = head.y + 6 * S; a = -0.3; } else { const h = this.frontHand(); x = h.x; y = h.y; a = 1.1; }
+    ctx.save(); ctx.translate(x, y); ctx.scale(f * S, S); ctx.rotate(a);
+    ctx.lineWidth = 2.4 / Math.sqrt(S); ctx.shadowBlur = 6;
+    ctx.beginPath(); ctx.moveTo(-3, 0); ctx.lineTo(24, 0); ctx.stroke();                 // mouthpiece + tube
+    ctx.beginPath(); ctx.ellipse(13, 5.5, 7, 4.5, 0, 0, Math.PI * 2); ctx.stroke();      // the coil
+    ctx.fillStyle = "#000"; ctx.beginPath(); ctx.moveTo(24, -2); ctx.lineTo(36, -9); ctx.lineTo(36, 9); ctx.lineTo(24, 2); ctx.closePath(); ctx.fill(); ctx.stroke();   // bell
+    ctx.restore();
+    if (playing) {
+      const p = 1 - this.hornT / 32;
+      ctx.save(); ctx.fillStyle = "#fff"; ctx.globalAlpha = 1 - p; ctx.font = `bold ${16 * S}px sans-serif`; ctx.textAlign = "center";
+      ctx.fillText(p < 0.5 ? "♪" : "♫", x + f * (38 * S + p * 36 * S), y - 6 * S - p * 34 * S); ctx.restore();
+    }
+  }
   drawHair(ctx) {
     if (!this.hairPts) return;
     ctx.save(); ctx.lineWidth = 1.3 * Math.pow(this.k, 0.7); ctx.shadowBlur = 3;
@@ -984,6 +1018,7 @@ class Stickman {
       ctx.beginPath(); ctx.moveTo(sh.x, sh.y); ctx.lineTo(el.x, el.y); ctx.lineTo(h.x, h.y); ctx.stroke();
       if (h.pin) { ctx.beginPath(); ctx.arc(h.x, h.y, 3.5 * S, 0, 7); ctx.fill(); }
     }
+    if (this.horn) this.drawHorn(ctx, head);
     // parachute: backpack when worn, canopy when open
     if (this.chuteWorn) {
       ctx.save(); ctx.shadowBlur = 6;
