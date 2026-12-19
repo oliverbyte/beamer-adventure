@@ -704,7 +704,7 @@ function startDrag(p) {
   canvas.style.cursor = "grabbing";
 }
 function doDrag(p) {
-  if (drag.kind === "spawn") { level.spawn = { x: Math.round(p.x), y: Math.round(p.y) }; return; }
+  if (drag.kind === "spawn") { level.spawn = { x: Math.round(p.x), y: Math.round(p.y) }; updateBed(); return; }   // the bed follows live
   if (drag.kind === "title") {
     titleXY = { x: Math.round(Math.max(150, Math.min(WORLD.w - 150, drag.o.x + p.x - drag.p0.x))), y: Math.round(Math.max(0, Math.min(WORLD.h - 150, drag.o.y + p.y - drag.p0.y))) };
     saveTitleXY(); $("titlepos").value = ""; nextUI.preview = 5;
@@ -769,7 +769,7 @@ canvas.addEventListener("mousedown", e => {
   } else if (tool === "move") startDrag(p);
   else if (tool === "spawn") {
     pushUndo(); level.spawn = { x: Math.round(p.x), y: Math.round(p.y) };
-    stick.respawn(level.spawn); updateBed(); save();
+    moveStart(); save();
   }
 });
 canvas.addEventListener("dblclick", () => { if (mode === "edit") { if (draft && draft.pts) draft.pts.pop(); finishLine(); } });
@@ -791,7 +791,7 @@ addEventListener("mousemove", e => {
 });
 const mm = {};
 addEventListener("mouseup", () => {
-  if (drag) { const wasSpawn = drag.kind === "spawn"; drag = null; canvas.style.cursor = "grab"; rebuild(); if (wasSpawn) { stick.respawn(level.spawn); updateBed(); } save(); }
+  if (drag) { const wasSpawn = drag.kind === "spawn"; drag = null; canvas.style.cursor = "grab"; rebuild(); if (wasSpawn) moveStart(); save(); }
   if (mode === "edit" && draft && ["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "parachute", "goal", "mask", "block", "plane"].includes(draft.t)) {
     const d = draft, dx = d.x1 - d.x0, dy = d.y1 - d.y0; draft = null;
     if (d.t === "hotair") commitItem({ t: "hotair", x: Math.round(d.x0), y: Math.round(d.y0), s: Math.max(0.4, Math.min(2.5, Math.round(Math.hypot(dx, dy) / 52 * 20) / 20 || 1)) });
@@ -830,6 +830,12 @@ function updateBed() {   // the bed stands on the floor below the start point (s
   bed = gy === null ? null : { x: sp.x, y: gy };
 }
 stick.nearBed = () => bed && Math.abs(stick.body.position.x - bed.x) < 55 * stick.k && Math.abs(stick.w(stick.loc.ref).y - (bed.y - stick.STAND)) < 30 * stick.k ? bed : null;
+// start point changed: bed, start point and figure always move together (figure lies in the bed again)
+function moveStart() {
+  updateBed();
+  stick.respawn(level.spawn);
+  if (bed) stick.lieDown(bed);
+}
 function startIntro() {
   if (!bed) return;   // every page load starts with the figure asleep in bed
   stick.lieDown(bed);
