@@ -60,7 +60,7 @@ re-grips hand over hand - up walls and over top edges.
 - **Goal flag** (tool `E`, one per level): a chequered finish flag. When the stickman reaches it, it cheers (hops, confetti, fanfare)
   and then the **next saved level** starts - again in the bed at the start. Levels are played in **alphabetical order** (name them
   `01 …`, `02 …`; numbers sort numerically). When the **last** level's goal is reached the figure gets the **mega celebration**
-  (fireworks, confetti, long fanfare) and the sequence starts again with the first level. The current position is shown top left
+  (fireworks, confetti, long fanfare - no text) and the sequence starts again with the first level. The current position is shown top left
   (`LEVEL 2 / 5`) and as a big title when a level starts. With only one (or no) saved level the figure just restarts in the bed.
 - **Edit mode stays black:** the background photo is only shown if you press `B`.
 

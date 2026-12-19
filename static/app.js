@@ -1270,10 +1270,6 @@ function drawLevelTitle() {
   ctx.restore();
   if (megaParty && goalT > 0) {
     drawFireworks(); drawConfetti(null, true);
-    ctx.save(); ctx.fillStyle = "#fff"; ctx.shadowColor = "#fff"; ctx.shadowBlur = 30; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.globalAlpha = Math.min(1, goalT / 60) * (0.8 + 0.2 * Math.sin(goalT * 0.15));
-    ctx.font = "bold 120px sans-serif"; ctx.fillText("ALL LEVELS DONE!", WORLD.w / 2, WORLD.h / 2);
-    ctx.restore();
   }
 }
 let last = performance.now(), acc = 0, padTxt = "", pendingJump = false, fellOut = 0, fallAt = null;
