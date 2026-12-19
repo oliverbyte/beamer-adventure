@@ -650,7 +650,8 @@ class Stickman {
     }
     for (let i = 0; i < 2; i++) {
       const h = this.hands[i];
-      if (h.pin) h.con.length = clamp(h.con.length + mv.y * 1.8 * S, this.minLen(h.pin, i), this.REACH);
+      // hanging under a ceiling line: pushing up must not pull the body/legs up (looks silly and twists the figure)
+      if (h.pin) h.con.length = clamp(h.con.length + (this.isCeiling(h.pin) ? Math.max(0, mv.y) : mv.y) * 1.8 * S, this.minLen(h.pin, i), this.REACH);
     }
     if (this.climbCd > 0) this.climbCd--;
     if (pins && mv.y < -0.4 && this.climbCd === 0 && !pinned.some(h => this.isCeiling(h.pin))) {   // no pulling yourself up through a ceiling
