@@ -634,7 +634,10 @@ function itemHit(p) {
       : it.t === "bridge" ? segDist(p, [it.x1, it.y1], [it.x2, it.y2]) < 16
       : it.t === "ladder" ? p.x >= it.x - 8 && p.x <= it.x + it.w + 8 && p.y >= it.y && p.y <= it.y + it.h
       : it.t === "ball" ? Math.hypot(p.x - it.x, p.y - it.y) < it.r + 6
-      : Math.hypot(p.x - it.x, p.y - it.y + it.len) < 30 || Math.hypot(p.x - it.x, p.y - it.y) < 12) return i;
+      : (() => {   // balloon: its whole body (an ellipse, scales with r), the string and the tie point
+        const r = it.r || 24, dx = (p.x - it.x) / (r * 1.15 + 10), dy = (p.y - (it.y - it.len)) / (r * 1.45 + 10);
+        return dx * dx + dy * dy < 1 || segDist(p, [it.x, it.y], [it.x, it.y - it.len + r]) < 12 || Math.hypot(p.x - it.x, p.y - it.y) < 14;
+      })()) return i;
   }
   return -1;
 }

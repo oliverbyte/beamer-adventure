@@ -57,7 +57,7 @@ async function saveLevel() {
   A.level.name = name;
   const r = await (await fetch("api/levels/save", { method: "POST", body: JSON.stringify({ name, level: A.level }) })).json();
   if (r.error) return say("✖ " + r.error);
-  A.save(); $("lvlname").value = ""; await refreshLevels(); $("lvlsel").value = name;
+  A.save(); await refreshLevels(); $("lvlsel").value = name; shownName = null;   // (the field keeps showing the name)
   say(`💾 Saved "${name}".`);
 }
 $("btn-lvl-save").onclick = async e => { e.currentTarget.blur(); try { await saveLevel(); } catch (err) { say("✖ Save failed: " + err.message); } };
@@ -72,6 +72,12 @@ $("btn-lvl-del").onclick = async e => {
   await fetch("api/levels?name=" + encodeURIComponent(name), { method: "DELETE" });
   await refreshLevels();
 };
+// the name field always shows the current level: after editing just click Save (type another name for "save as")
+let shownName = null;
+setInterval(() => {
+  const inp = $("lvlname"), n = A.level.name || "";
+  if (n !== shownName && document.activeElement !== inp) { inp.value = n; shownName = n; if (n && playlist.includes(n)) $("lvlsel").value = n; }
+}, 300);
 (async () => {   // only with the Python server (not in the static GitHub demo)
   try { const r = await fetch("api/levels"); if (!r.ok) return; $("lvlsec").hidden = false; await refreshLevels(); } catch (e) { /* no server */ }
 })();
