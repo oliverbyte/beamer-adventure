@@ -707,7 +707,7 @@ function startDrag(p) {
 function doDrag(p) {
   if (drag.kind === "spawn") {   // like the goal flag: moves with the mouse by the same offset; settles on the floor on release
     const dx = Math.round(p.x - drag.p0.x), dy = Math.round(p.y - drag.p0.y);
-    level.spawn = { x: drag.o.x + dx, y: drag.o.y + dy }; bed = { x: drag.b0.x + dx, y: drag.b0.y + dy };
+    level.spawn = { x: drag.o.x + dx, y: drag.o.y + dy, bed: true }; bed = { x: drag.b0.x + dx, y: drag.b0.y + dy };
     return;
   }
   if (drag.kind === "title") {
@@ -773,7 +773,7 @@ canvas.addEventListener("mousedown", e => {
     draft.pts.push([Math.round(p.x), Math.round(p.y)]);
   } else if (tool === "move") startDrag(p);
   else if (tool === "spawn") {
-    pushUndo(); level.spawn = { x: Math.round(p.x), y: Math.round(p.y) };
+    pushUndo(); level.spawn = { x: Math.round(p.x), y: Math.round(p.y), bed: true }; bed = { x: level.spawn.x, y: level.spawn.y };
     moveStart(); save();
   }
 });
@@ -830,7 +830,8 @@ addEventListener("mouseup", () => {
 let bed = null;   // { x, y (floor) }
 function updateBed() {   // the bed stands on the floor below the start point (stays there for good)
   const sp = level.spawn;
-  // nothing below the start point: the bed goes to the nearest spot (sideways) that has a floor below
+  if (sp.bed) { bed = { x: sp.x, y: sp.y }; return; }   // placed / moved by hand: the bed stays exactly there
+  // legacy start point (figure position): the bed stands on the floor below it; nothing below the start point: the bed goes to the nearest spot (sideways) that has a floor below
   for (const dx of [0, ...Array.from({ length: 150 }, (_, i) => [(i + 1) * 4, -(i + 1) * 4]).flat()]) {
     const x = sp.x + dx;
     if (x < 0 || x > WORLD.w) continue;
@@ -841,8 +842,8 @@ function updateBed() {   // the bed stands on the floor below the start point (s
 stick.nearBed = () => bed && Math.abs(stick.body.position.x - bed.x) < 55 * stick.k && Math.abs(stick.w(stick.loc.ref).y - (bed.y - stick.STAND)) < 30 * stick.k ? bed : null;
 // start point changed: bed, start point and figure always move together (figure lies in the bed again)
 function moveStart() {
+  if (bed) level.spawn = { x: Math.round(bed.x), y: Math.round(bed.y), bed: true };   // start point = the bed, exactly where it was put
   updateBed();
-  if (bed) level.spawn = { x: Math.round(bed.x), y: Math.round(bed.y) };   // start point = the bed on the floor
   stick.respawn(level.spawn);
   if (bed) stick.lieDown(bed);
 }
