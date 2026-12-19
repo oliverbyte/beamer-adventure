@@ -354,6 +354,9 @@ class Stickman {
     this.emote = { name, dur, t: 0 }; this.lastEmote = name;
     if (name === "stretch") this.snd("yawn");
   }
+  celebrate(dur) {   // arrived at the goal: cheer with both arms up and hop around (locks the controls until it is over)
+    this.emote = { name: "cheer", dur, t: 0, wake: true }; this.lastEmote = "cheer"; this.idleT = 0;
+  }
   // where a hand should go during the current emote (null = normal idle arm)
   emoteHand(i, sh) {
     const S = this.k, f = this.facing, side = i ? 1 : -1, t = this.emote.t, front = i === (f > 0 ? 1 : 0);
@@ -373,6 +376,10 @@ class Stickman {
       case "stomp": return { x: sh.x + side * 9 * S, y: sh.y + 22 * S, k: 0.2 };   // arms hang stiffly
       case "stretch": return { x: sh.x + side * 7 * S, y: sh.y - 30 * S, k: 0.2 };
       case "hop": return { x: sh.x + side * 12 * S, y: sh.y - 26 * S, k: 0.3 };
+      case "cheer": {   // both arms up, pumping
+        const ph = t * 0.35 + i * 1.3;
+        return { x: sh.x + side * (12 + Math.sin(ph) * 4) * S, y: sh.y - 30 * S - Math.abs(Math.sin(ph)) * 9 * S, k: 0.3 };
+      }
       case "dance": {
         const ph = t * 0.22 + i * Math.PI;
         return { x: sh.x + side * (10 + Math.sin(ph) * 6) * S, y: sh.y - 8 * S - Math.sin(ph) * 22 * S, k: 0.35 };
@@ -546,7 +553,13 @@ class Stickman {
     this.t++;
     if (this.jumpCd > 0) this.jumpCd--;
     if (inp.jump) this.jumpBuf = 8; else if (this.jumpBuf > 0) this.jumpBuf--;   // jump buffer: a press just before landing still counts
-    if (Math.abs(mv.x) > 0.2 && Math.sign(mv.x) !== this.facing) {
+    // hanging on a wall / line / ladder (not under a ceiling): always face the thing we hold, stick sideways does not turn us
+    const wallGrips = this.grounded ? [] : this.hands.map((h, i) => (h.pin && !this.isCeiling(h.pin) ? h.pin.x - this.sh(i).x : 0)).filter(dx => Math.abs(dx) > 3 * S);
+    const wallHang = wallGrips.length > 0;
+    if (wallHang) {
+      const f = Math.sign(wallGrips.reduce((a, b) => a + b, 0));
+      if (f && f !== this.facing) { this.facing = f; this.mirrorPose(); }
+    } else if (Math.abs(mv.x) > 0.2 && Math.sign(mv.x) !== this.facing) {
       this.facing = Math.sign(mv.x);
       this.mirrorPose();
     }
@@ -609,6 +622,7 @@ class Stickman {
       else if (this.emote && ++this.emote.t >= this.emote.dur) { this.emote = null; this.idleT = 150; }
       const em = this.emote;
       if (em && em.name === "scratch" && em.t % 7 === 3) this.snd("scratch");
+      if (em && em.name === "cheer" && em.t % 70 === 10) this.snd("yahoo", 0.8);
       if (em && em.name === "dance") { if (em.t % 14 === 0) this.snd("beat"); else if (em.t % 14 === 7) this.snd("hat"); }
       // look around: turn to the other side, look, turn back, look again
       if (this.emote && this.emote.name === "turn" && [35, 100, 150].includes(this.emote.t)) {
@@ -631,7 +645,7 @@ class Stickman {
     } else if (pins) {
       // Hanging: free pendulum, lightly damped; stick swings, up/down = reel in / let out
       Body.setAngularVelocity(b, b.angularVelocity * 0.96 - wrap(b.angle) * 0.006);
-      Body.applyForce(b, b.position, { x: mv.x * 0.00018 * b.mass, y: 0 });
+      if (!wallHang) Body.applyForce(b, b.position, { x: mv.x * 0.00018 * b.mass, y: 0 });
       const sp = Math.hypot(b.velocity.x, b.velocity.y);
       if (--this.swingT <= 0 && sp > 2.5) { this.snd("swing", clamp(sp / 7, 0.3, 1)); this.swingT = 22; }
     } else {
@@ -642,7 +656,8 @@ class Stickman {
     }
     for (let i = 0; i < 2; i++) {
       const h = this.hands[i];
-      if (h.pin) h.con.length = clamp(h.con.length + mv.y * 1.8 * S, this.minLen(h.pin, i), this.REACH);
+      // hanging under a ceiling line: pushing up must not pull the body/legs up (looks silly and twists the figure)
+      if (h.pin) h.con.length = clamp(h.con.length + (this.isCeiling(h.pin) ? Math.max(0, mv.y) : mv.y) * 1.8 * S, this.minLen(h.pin, i), this.REACH);
     }
     if (this.climbCd > 0) this.climbCd--;
     if (pins && mv.y < -0.4 && this.climbCd === 0 && !pinned.some(h => this.isCeiling(h.pin))) {   // no pulling yourself up through a ceiling
@@ -716,6 +731,9 @@ class Stickman {
         this.snd("jump", 0.75 + 0.35 * sprint);
         if (sprint > 0.6) this.snd("yahoo");   // long running jump: "Ya-hoo!"
       }
+    }
+    if (this.emote && this.emote.name === "cheer" && this.grounded && this.jumpCd === 0 && this.emote.t % 45 === 12) {
+      vy = -6.2 * sqS; this.jumpCd = 8; this.coyote = 0; this.snd("jump", 0.5);   // victory hops
     }
     if (this.emote && this.emote.name === "hop" && this.grounded && this.jumpCd === 0 && (this.emote.t === 10 || this.emote.t === 45)) {
       vy = -5.5 * sqS; this.jumpCd = 8; this.coyote = 0;   // little hop in place
@@ -831,16 +849,7 @@ class Stickman {
         let tx = hip.x + (i ? 5 : -5) * S, ty = hip.y + 30 * S, kf = 0.04;
         if (this.sleep) { const o = Vector.rotate({ x: (i ? 5 : -5) * S, y: 30 * S }, b.angle); tx = hip.x + o.x; ty = hip.y + o.y; kf = 0.4; }
         if (this.seat) { tx = hip.x + this.facing * (15 + i * 5) * S; ty = hip.y + 11 * S; kf = 0.5; }   // sitting: legs forward
-        if (this.hanging && !this.mantle) {
-          // climbing: the legs help like a person's would - alternately bend a knee and push a foot against the wall
-          this.climbPh = (this.climbPh || 0) + ((this.climbTgt || 0) - (this.climbPh || 0)) * 0.12;
-          const ph = this.climbPh + i * Math.PI + Math.sin(this.phase2 = (this.phase2 || 0) + 0.02) * 0.4;
-          const up = Math.max(0, Math.sin(ph)), moving = Math.abs((this.climbTgt || 0) - this.climbPh) > 0.15;
-          const sw = this.climbSw = (this.climbSw || 0) + ((moving ? 1 : 0.35) - (this.climbSw || 0)) * 0.1;
-          tx += this.facing * (3 + 7 * up) * S * sw;           // knee/foot towards the wall
-          ty -= (4 + 13 * up) * S * sw;                         // bent knee, foot lifted
-          kf = 0.22;
-        }
+        // hanging: the legs simply dangle (no knee lifting / foot pushing while moving along a line or climbing)
         f.x += (tx - f.x) * kf; f.y += (ty - f.y) * kf;
         if (this.mantle) {   // swing the leading foot up onto the surface first, then the other one
           const m = this.mantle, u = m.t / m.N, lead = i === (m.f > 0 ? 1 : 0);

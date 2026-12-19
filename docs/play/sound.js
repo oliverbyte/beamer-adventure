@@ -195,6 +195,9 @@ const Sound = (() => {
     hat: v => burst({ f: 7000, type: "highpass", q: 0.7, dur: 0.035, vol: 0.07 * v }),
     respawn: v => { tone({ f0: 300, f1: 950, dur: 0.12, vol: 0.06 * v, type: "triangle" }); tone({ f0: 600, f1: 1400, dur: 0.1, vol: 0.025 * v, delay: 0.05 });
                     vocal({ f0: 480, f1: 760, dur: 0.12, vol: 0.05 * v, fm1: 450, fm2: 2200, delay: 0.1 }); },   // happy "yip!"
+    fanfare: v => [[523, 0], [659, 0.13], [784, 0.26], [1047, 0.4], [784, 0.58], [1047, 0.72]].forEach(([f, d]) => tone({ f0: f, f1: f, dur: d > 0.5 ? 0.3 : 0.16, vol: 0.07 * v, type: "triangle", delay: d })),   // goal reached
+    megaFanfare: v => { const seq = [[523, 0], [659, 0.14], [784, 0.28], [1047, 0.42], [784, 0.62], [1047, 0.76], [1319, 0.95], [1047, 1.2], [1319, 1.35], [1568, 1.55]];
+                        for (const rep of [0, 2.3, 4.6]) seq.forEach(([f, d]) => tone({ f0: f * (rep ? 1.12 : 1), f1: f * (rep ? 1.12 : 1), dur: 0.2, vol: 0.07 * v, type: "triangle", delay: d + rep })); },   // all levels done
     yahoo: v => { vocal({ f0: 300, f1: 460, dur: 0.14, vol: 0.14 * v, fm1: 800, fm2: 1300 });
                   vocal({ f0: 400, f1: 700, dur: 0.22, vol: 0.14 * v, fm1: 450, fm2: 900, delay: 0.14, vib: 12 }); },
     oof: v => vocal({ f0: 170, f1: 85, dur: 0.16, vol: 0.2 * v, fm1: 600, fm2: 1000 }),
