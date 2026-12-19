@@ -247,7 +247,7 @@ class Stickman {
     this.snd("grab", 0.8 + Math.random() * 0.4);
   }
   // Hand over hand: look for a higher grip (up the wall, over the top edge)
-  climbStep(i) {
+  climbStep(i, fast = false) {   // fast (left stick pressed): longer grabs up the wall / rope
     const h = this.hands[i], sh = this.sh(i), f = this.facing, S = this.k;
     let best = null; const cands = [];
     // (ladder rungs are thin: probe in fine steps when there are ladders)
@@ -272,7 +272,7 @@ class Stickman {
       }
     }
     // steady climbing: take the highest grip that is only a comfortable step up (not a lunge to full reach), except a top edge (mantle)
-    const goal = sh.y - 0.85 * this.REACH;
+    const goal = sh.y - (fast ? 1.0 : 0.85) * this.REACH;
     const top = cands.filter(c => this.isTopFace(c.q)), inReach = cands.filter(c => c.q.y >= goal);
     const pool = top.length ? top : inReach.length ? inReach : cands;
     for (const c of pool) if (!best || (pool === cands ? c.q.y > best.q.y : c.q.y < best.q.y)) best = c;
@@ -722,7 +722,7 @@ class Stickman {
       const h = this.hands[i];
       // hanging under a ceiling line: pushing up must not pull the body/legs up (looks silly and twists the figure)
       if (!h.pin) continue;
-      let dl = (this.isCeiling(h.pin) ? Math.max(0, mv.y) : mv.y) * 1.8 * S;
+      let dl = (this.isCeiling(h.pin) ? Math.max(0, mv.y) : mv.y) * (inp.run && mv.y < 0 ? 3.2 : 1.8) * S;   // (left stick pressed: reel in faster)
       if (wallHang && mv.y > 0.2 && !this.isCeiling(h.pin) && !this.grounded) {   // going down a wall: slide the grips down, keep the arm length
         if (!this.slideDown(i, mv.y * 1.5 * S)) this.release(i);
         continue;
@@ -733,7 +733,8 @@ class Stickman {
     const stale = pinned.some(h => !h.pin);   // a hand let go during this step (end of the wall while sliding down): skip the grip steps this frame
     if (!stale && pins && mv.y < -0.4 && this.climbCd === 0 && !pinned.some(h => this.isCeiling(h.pin))) {   // no pulling yourself up through a ceiling
       const i = pins === 2 ? (this.hands[0].pin.y > this.hands[1].pin.y ? 0 : 1) : this.hands.findIndex(h => h.pin);
-      if (this.hands[i].con.length <= 12 * S && this.climbStep(i)) { this.climbCd = 10; this.climbTgt = (this.climbTgt || 0) + Math.PI; }   // each pull = one leg step
+      const fastUp = !!inp.run;   // left stick pressed = faster hand over hand upwards too (rope, vertical line, wall)
+      if (this.hands[i].con.length <= (fastUp ? 18 : 12) * S && this.climbStep(i, fastUp)) { this.climbCd = fastUp ? 4 : 10; this.climbTgt = (this.climbTgt || 0) + Math.PI; }   // each pull = one leg step
     } else if (!stale && pins === 2 && this.hanging && Math.abs(mv.x) > 0.4 && (mv.y > -0.4 || pinned.some(h => this.isCeiling(h.pin))) && this.climbCd === 0) {
       // hanging with both hands + stick sideways = brachiate hand over hand (monkey bars)
       const d = Math.sign(mv.x), rear = this.hands[0].pin.x * d < this.hands[1].pin.x * d ? 0 : 1;
