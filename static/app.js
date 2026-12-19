@@ -1255,8 +1255,7 @@ function drawLevelTitle() {
     if (nextUI.banner > 0) {
       const a = Math.min(1, nextUI.banner / 40, (220 - nextUI.banner) / 30);
       ctx.globalAlpha = Math.max(0, a); ctx.textAlign = "center"; ctx.font = "bold 140px sans-serif"; ctx.shadowBlur = 30;
-      ctx.fillText(`LEVEL ${info.idx + 1}`, WORLD.w / 2, WORLD.h / 2 - 110);
-      ctx.font = "bold 44px sans-serif"; ctx.fillText(info.name, WORLD.w / 2, WORLD.h / 2 + 50);
+      ctx.fillText(`LEVEL ${info.idx + 1}`, WORLD.w / 2, WORLD.h / 2 - 70);
     }
   }
   if (nextUI.banner > 0) nextUI.banner--;
