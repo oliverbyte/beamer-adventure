@@ -287,7 +287,17 @@ class Stickman {
   }
   // Climbing DOWN: the hand slides down the wall / line / ladder (follows its surface); at the end of the wall it lets go
   slideDown(i, dy) {
-    const h = this.hands[i], f = this.facing, S = this.k, y = h.pin.y + dy;
+    const h = this.hands[i], f = this.facing, S = this.k, y = h.pin.y + dy, rp = h.pin.rope;
+    if (rp) {   // on a rope: slide along the rope itself (it may be swinging, a straight-down search would lose it); the end of the rope stops us
+      const pts = rp.r.pts, N = pts.length - 1;
+      let seg = rp.i, u = rp.u + dy / rp.r.seg;
+      while (u > 1 && seg < N - 1) { u -= 1; seg++; }
+      u = Math.min(u, 1);
+      const a = pts[seg], b = pts[seg + 1];
+      h.pin.x = a.x + (b.x - a.x) * u; h.pin.y = a.y + (b.y - a.y) * u;
+      rp.i = seg; rp.u = u; rp.lx = h.pin.x; rp.ly = h.pin.y;
+      return true;
+    }
     for (let ox = -6 * S; ox <= 12 * S; ox += 1) {
       const p0 = { x: h.pin.x + f * ox, y };
       if (!this.solid(p0)) continue;
@@ -433,6 +443,7 @@ class Stickman {
     if (blowPress && !this.locked() && !this.seat) {   // RB: use the carried item
       if (this.horn) this.toot(inp);   // play the trumpet
       else if (this.brolly) { this.brollyOpen = !this.brollyOpen; this.snd("grab"); }   // umbrella: open / close
+      else if (this.torch) { this.torchOn = !this.torchOn; this.snd("grab"); }   // flashlight: on / off
       else if (this.chuteWorn && !this.grounded && !pins) { this.chuteOpen = !this.chuteOpen; this.snd("chute"); }   // parachute: open / cut away in mid-air
     }
     const ok = this.grounded && !pins && !this.locked();
@@ -452,13 +463,17 @@ class Stickman {
       const bd = this.nearBed(); this.lieDown(bd); this.sleep.calm = false;   // B at the bed: lie down and sleep
     } else if (press && ok && this.nearPlane && this.nearPlane()) {
       this.boardPlane(this.nearPlane());   // RT at a parked biplane: climb in
+    } else if (press && ok && this.nearSwitch && this.nearSwitch()) {
+      this.useSwitch(); this.snd("grab");   // RT at a light switch: flip it
     } else if (press && ok && this.nearBoat && this.nearBoat()) {
       this.boardPlane(this.nearBoat());   // RT at a row boat: climb in (same seat logic; RT again gets you out)
     } else if (press && ok) {
       // only one thing can be carried (parachute OR trumpet): picking up another drops the old one right here, for anyone to take
-      if (!this.chuteWorn && this.takeChute && this.takeChute()) { this.dropHeld("horn"); this.dropHeld("brolly"); this.chuteWorn = true; this.snd("grab"); }   // found a parachute: put it on
-      else if (!this.horn && this.takeHorn && this.takeHorn()) { this.dropHeld("chute"); this.dropHeld("brolly"); this.horn = true; this.snd("grab"); }   // found a trumpet: pick it up (only one player can)
-      else if (!this.brolly && this.takeBrolly && this.takeBrolly()) { this.dropHeld("chute"); this.dropHeld("horn"); this.brolly = true; this.brollyOpen = false; this.snd("grab"); }   // found an umbrella: pick it up
+      if (!this.chuteWorn && this.takeChute && this.takeChute()) { this.dropHeld("horn"); this.dropHeld("brolly"); this.dropHeld("torch"); this.chuteWorn = true; this.snd("grab"); }   // found a parachute: put it on
+      else if (!this.horn && this.takeHorn && this.takeHorn()) { this.dropHeld("chute"); this.dropHeld("brolly"); this.dropHeld("torch"); this.horn = true; this.snd("grab"); }   // found a trumpet: pick it up (only one player can)
+      else if (!this.brolly && this.takeBrolly && this.takeBrolly()) { this.dropHeld("chute"); this.dropHeld("horn"); this.dropHeld("torch"); this.brolly = true; this.brollyOpen = false; this.snd("grab"); }   // found an umbrella: pick it up
+      else if (!this.torch && this.takeTorch && this.takeTorch()) { this.dropHeld("chute"); this.dropHeld("horn"); this.dropHeld("brolly"); this.torch = true; this.torchOn = false; this.snd("grab"); }   // found a flashlight: pick it up (RB switches it on / off)
+      else if (this.torch) { this.dropHeld("torch"); this.snd("release"); }   // RT again: put the flashlight down
       else if (this.brolly) { this.dropHeld("brolly"); this.snd("release"); }   // RT again: put the umbrella down
       else if (this.horn) { this.dropHeld("horn"); this.snd("release"); }   // RT again: put the trumpet down (it lies here for anyone)
       else if (this.chuteWorn) { this.dropHeld("chute"); this.snd("release"); }   // RT again: take the parachute off and put it down
@@ -494,12 +509,12 @@ class Stickman {
     if (this.crouch < 0.02) this.crouch = 0;
   }
   // dying / a new level: whatever we carried is gone (the app puts it back where it belongs)
-  loseHeld() { this.brolly = false; this.brollyOpen = false; this.horn = false; this.hornT = 0; this.chuteWorn = false; this.chuteOpen = false; }
+  loseHeld() { this.torch = false; this.torchOn = false; this.beam = null; this.brolly = false; this.brollyOpen = false; this.horn = false; this.hornT = 0; this.chuteWorn = false; this.chuteOpen = false; }
   // put the carried parachute / trumpet down at our feet (kind = what we are holding)
   dropHeld(kind) {
-    if (kind === "horn" ? !this.horn : kind === "brolly" ? !this.brolly : !this.chuteWorn) return;
+    if (kind === "horn" ? !this.horn : kind === "brolly" ? !this.brolly : kind === "torch" ? !this.torch : !this.chuteWorn) return;
     const r = this.w(this.loc.ref), gd = this.groundDist(r);
-    if (kind === "horn") this.horn = false; else if (kind === "brolly") { this.brolly = false; this.brollyOpen = false; } else { this.chuteWorn = false; this.chuteOpen = false; }
+    if (kind === "horn") this.horn = false; else if (kind === "torch") { this.torch = false; this.torchOn = false; this.beam = null; } else if (kind === "brolly") { this.brolly = false; this.brollyOpen = false; } else { this.chuteWorn = false; this.chuteOpen = false; }
     if (this.dropItem) this.dropItem(kind, r.x + this.facing * 4 * this.k, r.y + (isFinite(gd) ? gd : this.STAND));
   }
   // trumpet: the right stick picks the note (up = higher); without it a little tune plays
@@ -615,6 +630,8 @@ class Stickman {
       if (inp0 !== inp) inp0.grabL = inp0.grabR = true;
     }
     const b = this.body, mv = inp.move, S = this.k, sqS = Math.sqrt(S), vy0 = b.velocity.y;
+    if (this.boostT > 0) this.boostT--;   // (trampoline launches may exceed the normal speed cap for a moment)
+    this.fallVy = vy0;   // fall speed before this frame's ground handling zeroes it (trampolines read it)
     this.t++;
     if (this.jumpCd > 0) this.jumpCd--;
     if (inp.jump) this.jumpBuf = 8; else if (this.jumpBuf > 0) this.jumpBuf--;   // jump buffer: a press just before landing still counts
@@ -700,6 +717,7 @@ class Stickman {
 
     this.pickStep(inp, pins);
     if (this.grounded) {
+      this.airMul = 1;
       let dy = clamp((gd - this.STAND * (1 - 0.4 * this.crouch)) * 0.35, -8 * S, 8 * S);   // crouching: stand lower
       if (pins && dy > 0) dy = 0;              // don't suck downwards while holding on
       Body.setPosition(b, { x: b.position.x, y: b.position.y + dy });
@@ -719,8 +737,9 @@ class Stickman {
       if (--this.swingT <= 0 && sp > 2.5) { this.snd("swing", clamp(sp / 7, 0.3, 1)); this.swingT = 22; }
     } else {
       // Air: some steering, the figure slowly rights itself
-      const cap = Math.max(4.2 * S, Math.abs(vx));   // never slow down a running jump
-      vx += mv.x * 0.07 * S; vx = clamp(vx, -cap, cap);
+      const am = this.airMul || 1;   // after a high trampoline launch: the longer flight carries further (more air speed and steering)
+      const cap = Math.max(4.2 * S * am, Math.abs(vx));   // never slow down a running jump
+      vx += mv.x * 0.07 * S * am; vx = clamp(vx, -cap, cap);
       Body.setAngularVelocity(b, b.angularVelocity * 0.95 - wrap(b.angle) * 0.004);
     }
     for (let i = 0; i < 2; i++) {
@@ -728,7 +747,7 @@ class Stickman {
       // hanging under a ceiling line: pushing up must not pull the body/legs up (looks silly and twists the figure)
       if (!h.pin) continue;
       let dl = (this.isCeiling(h.pin) ? Math.max(0, mv.y) : mv.y) * (inp.run && mv.y < 0 ? 3.2 : 1.8) * S;   // (left stick pressed: reel in faster)
-      if (wallHang && mv.y > 0.2 && !this.isCeiling(h.pin) && !this.grounded) {   // going down a wall: slide the grips down, keep the arm length
+      if ((wallHang || h.pin.rope) && mv.y > 0.2 && !this.isCeiling(h.pin) && !this.grounded) {   // (a swinging rope hangs plumb under the hands, so it never counts as a "wall" - the rope path of slideDown handles it)   // going down a wall: slide the grips down, keep the arm length
         if (!this.slideDown(i, mv.y * 1.5 * S)) this.release(i);
         continue;
       }
@@ -827,7 +846,7 @@ class Stickman {
     }
     this.chuteSway += ((this.chuteOpen ? -vx / S * 0.04 : 0) - this.chuteSway) * 0.1;
     if (pins) { const sp = Math.hypot(vx, vy), cap = 12 + 6 * S; if (sp > cap) { vx *= cap / sp; vy *= cap / sp; } }   // a re-grip must never snap the body away
-    vx = clamp(vx, -14 * S - 6, 14 * S + 6); vy = Math.max(vy, -(12 * sqS + 4));   // safety cap: never launch like a rocket
+    vx = clamp(vx, -14 * S - 6, 14 * S + 6); vy = Math.max(vy, -(this.boostT > 0 ? 24 * sqS : 12 * sqS + 4));   // safety cap: never launch like a rocket
     Body.setVelocity(b, { x: vx, y: vy });
     this.airborne = !this.grounded;
   }
@@ -880,6 +899,16 @@ class Stickman {
     }
   }
   // the umbrella: closed it hangs from the front hand like a walking stick, open its canopy is held over the head
+  // the flashlight: held in the front hand, pointing along the beam (torchAng is set by the app from the right stick / facing)
+  drawTorch(ctx) {
+    const S = this.k, h = this.frontHand(), a = this.torchAng !== undefined ? this.torchAng : (this.facing > 0 ? 0 : Math.PI);
+    ctx.save(); ctx.translate(h.x, h.y); ctx.rotate(a); ctx.scale(S, S);
+    ctx.strokeStyle = "#fff"; ctx.fillStyle = "#000"; ctx.lineWidth = 2.4 / Math.sqrt(S); ctx.lineJoin = ctx.lineCap = "round"; ctx.shadowColor = "#fff"; ctx.shadowBlur = this.torchOn ? 10 : 5;
+    ctx.beginPath(); ctx.roundRect(-6, -3.5, 20, 7, 2); ctx.fill(); ctx.stroke();                                   // handle
+    ctx.beginPath(); ctx.moveTo(14, -3.5); ctx.lineTo(21, -6.5); ctx.lineTo(21, 6.5); ctx.lineTo(14, 3.5); ctx.closePath(); ctx.fill(); ctx.stroke();   // lamp head
+    if (this.torchOn) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.ellipse(21, 0, 2, 5.5, 0, 0, 7); ctx.fill(); }   // lit lens
+    ctx.restore();
+  }
   drawBrolly(ctx, head) {
     const S = this.k, f = this.facing, h = this.frontHand();
     ctx.save(); ctx.strokeStyle = "#fff"; ctx.fillStyle = "#000"; ctx.lineWidth = 2.4 / Math.sqrt(S); ctx.lineCap = ctx.lineJoin = "round"; ctx.shadowBlur = 6;
@@ -1060,6 +1089,7 @@ class Stickman {
     }
     if (this.horn) this.drawHorn(ctx, head);
     if (this.brolly) this.drawBrolly(ctx, head);
+    if (this.torch) this.drawTorch(ctx);
     // parachute: backpack when worn, canopy when open
     if (this.chuteWorn) {
       ctx.save(); ctx.shadowBlur = 6;

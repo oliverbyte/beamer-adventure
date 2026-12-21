@@ -44,15 +44,26 @@ function wire(st) {   // everything a figure needs from the world; the same for 
     if (c) { c.taken = true; c.takenBy = st; }
     return !!c;
   };
+  st.takeTorch = () => {   // RT near a lying flashlight: pick it up
+    const r = st.w(st.loc.ref), S = st.k;
+    const c = torches.find(c => !c.taken && Math.abs(c.x - r.x) < 40 * S && Math.abs(c.y - r.y) < 70 * S);
+    if (c) { c.taken = true; c.takenBy = st; }
+    return !!c;
+  };
+  st.nearSwitch = () => {
+    const r = st.w(st.loc.ref), S = st.k;
+    return level.items.some(it => it.t === "switch" && Math.abs(it.x - r.x) < 50 * S && Math.abs(it.y - r.y) < 80 * S);
+  };
+  st.useSwitch = () => { lightsOn = !lightsOn; Sound.play("tick"); };
   st.dropItem = (kind, x, y) => {   // swapped away: the very same item lies here now, for anyone
-    const c = (kind === "horn" ? horns : kind === "brolly" ? brollies : chutes).find(c => c.takenBy === st);
+    const c = (kind === "horn" ? horns : kind === "brolly" ? brollies : kind === "torch" ? torches : chutes).find(c => c.takenBy === st);
     if (c) { c.taken = false; c.takenBy = null; c.x = Math.round(x); c.y = Math.round(y); }
   };
   st.onCarryLost = c => {   // the figure respawned while holding a block: if that was out of the picture, the block comes back too
     const d = dyn.find(q => q.body === c);
     if (d && c.label === "block" && (c.position.y > WORLD.h - 10 || c.position.x < 0 || c.position.x > WORLD.w)) relaunchBlock(d);
   };
-  st.pickables = () => dyn.filter(d => d.marble !== undefined || (d.body.label === "ball" && d.it.r <= 18) || (d.body.label === "block" && d.it.r <= 30)).map(d => d.body);
+  st.pickables = () => dyn.filter(d => d.marble !== undefined || (d.body.label === "ball" && d.it.r <= 18) || (d.body.label === "block" && d.it.r <= 30 && !blockCovered(d.body))).map(d => d.body);
   st.nearBed = () => bed && Math.abs(st.body.position.x - bed.x) < 55 * st.k && Math.abs(st.w(st.loc.ref).y - (bed.y - st.STAND)) < 30 * st.k ? bed : null;
   st.onSound = (name, v) => {
     if (name.startsWith("scream")) return Sound.scream(name, v);
@@ -75,6 +86,9 @@ let fountains = [];
 let ropes = [];               // wind-blown climbing ropes {it, pts, seg, bodies}
 let boats = [];               // row boats {it, body, px, phase, rowT}
 let blockProxies = new Map();   // static stand-ins of the blocks that only water collides with (water can never push a block away)           // {it, t}
+let tramps = [];              // trampolines {it, body, t (frames since the last bounce)}
+let torches = [];             // flashlights lying around {it, taken}
+let lightsOn = true;          // room light: with a light switch in the level it can be turned off (dark picture, only lights reveal it)
 let brollies = [];            // umbrellas lying around {it, taken}
 let horns = [];               // trumpets lying around {it, taken}
 let chutes = [];              // parachutes lying around {it, taken}
@@ -156,7 +170,7 @@ function rebuild() {
   // balls and balloons
   for (const d of dyn) { Composite.remove(engine.world, d.body); d.con && Composite.remove(engine.world, d.con); }
   dyn = [];
-  crates = []; clouds = []; hotairs = []; chutes = []; horns = []; brollies = []; planes = [];
+  crates = []; clouds = []; hotairs = []; chutes = []; horns = []; brollies = []; torches = []; lightsOn = true; tramps = []; planes = [];
   for (const b of bridges) Composite.remove(engine.world, [...b.planks, ...b.cons]);
   bridges = [];
   for (const it of level.items) {
@@ -174,7 +188,12 @@ function rebuild() {
     else if (it.t === "rope") buildRope(it);
     else if (it.t === "parachute") chutes.push({ it, taken: false, takenBy: null, x: it.x, y: it.y });
     else if (it.t === "umbrella") brollies.push({ it, taken: false, takenBy: null, x: it.x, y: it.y });
+    else if (it.t === "torch") torches.push({ it, taken: false, takenBy: null, x: it.x, y: it.y });
     else if (it.t === "trumpet") horns.push({ it, taken: false, takenBy: null, x: it.x, y: it.y });
+    else if (it.t === "trampoline") {   // thin static mat on two legs: solid (you can stand on it), stepTramps makes it bounce
+      const body = Bodies.rectangle(it.x, it.y - TRAMP_TOP + 3, it.w, 6, { isStatic: true, friction: 0.8, label: "solid" });
+      Composite.add(engine.world, body); solids.push(body); tramps.push({ it, body, t: 99 });
+    }
     else if (it.t === "plane") buildPlane(it);
     else if (it.t === "cloud") { const r = rng(cloudSeed(it) + 99); clouds.push({ it, x: it.x, sp: 0.06 + r() * 0.3 }); }
     else if (it.t === "bridge") buildBridge(it);
@@ -184,6 +203,7 @@ function rebuild() {
     if (st.chuteWorn) { const c = chutes.find(c => !c.taken); if (c) { c.taken = true; c.takenBy = st; } }
     if (st.horn) { const c = horns.find(c => !c.taken); if (c) { c.taken = true; c.takenBy = st; } }
     if (st.brolly) { const c = brollies.find(c => !c.taken); if (c) { c.taken = true; c.takenBy = st; } }
+    if (st.torch) { const c = torches.find(c => !c.taken); if (c) { c.taken = true; c.takenBy = st; } }
   }
 }
 const DYN = { category: 0x0008 };   // balls / marbles: collide with everything, including bridge planks
@@ -322,7 +342,7 @@ function drawWater() {
 function ropeLen(it) {
   let end = WORLD.h - 6;
   for (let y = it.y + 12; y < WORLD.h - 6; y += 4) if (Query.point(solids, { x: it.x, y }).some(b => b.isStatic && b.label === "solid")) { end = y - 10; break; }
-  return Math.max(40, end - it.y);
+  return Math.max(40, Math.min(end - it.y, it.rlen || 1e9));   // (rlen: shortened by hand with the Move tool)
 }
 function buildRope(it) {
   const len = ropeLen(it), N = Math.max(4, Math.round(len / 24)), seg = len / N, pts = [], bodies = [];
@@ -343,12 +363,18 @@ function stepRopes() {
       }
     }
     const blocked = (x, y) => Query.point(solids, { x, y }).some(b => b.label !== "ladder" && !b.isSensor);   // lines, rectangles, blocks, boats ...: the rope cannot swing through them
+    let pump = 0, pumpI = N;   // a figure hanging on this rope pumps it with the left stick: pushing in time with the swing builds it up
+    for (const st of players()) for (const h of st.hands) {
+      const rp = h.pin && h.pin.rope;
+      if (rp && rp.r === r && st.curInp && !st.seat) { pump += Math.max(-1, Math.min(1, st.curInp.move.x)); pumpI = Math.min(pumpI, rp.i); }
+    }
+    pump = Math.max(-1, Math.min(1, pump));
     for (const q of pts) { q.ox = q.x; q.oy = q.y; }
     for (let i = 1; i <= N; i++) {
       const q = pts[i], k = i / N, vx = (q.x - q.px) * 0.985, vy = (q.y - q.py) * 0.985;
       q.px = q.x; q.py = q.y;
       const gust = Math.sin(t * 0.021 + it.x * 0.013) * 0.5 + Math.sin(t * 0.0067 + 1.3) * 0.35 + Math.sin(t * 0.05 + i * 0.4) * 0.12;
-      q.x += vx + gust * 0.045 * (0.3 + k); q.y += vy + 0.6;
+      q.x += vx + gust * 0.045 * (0.3 + k) + (i > pumpI ? pump * 0.16 * k : 0); q.y += vy + 0.6;
     }
     for (let it2 = 0; it2 < 8; it2++) {
       pts[0].x = it.x; pts[0].y = it.y;
@@ -701,7 +727,47 @@ function pushThings() {
     }
   }
 }
+function blockCovered(b) {   // another block stands on this one: it cannot be taken away
+  const strip = { min: { x: b.bounds.min.x + 2, y: b.bounds.min.y - 6 }, max: { x: b.bounds.max.x - 2, y: b.bounds.min.y + 1 } };
+  return dyn.some(d => d.body !== b && d.body.label === "block" && Matter.Bounds.overlaps(d.body.bounds, strip));
+}
+const TRAMP_TOP = 12;   // height of the mat above the ground point
+function stepTramps() {   // anything that lands on a trampoline from above is thrown back up
+  for (const st of players()) st.aRecent = (st.curInp && st.curInp.jump) ? 15 : Math.max(0, (st.aRecent || 0) - 1);   // A pressed in the last ~15 frames
+  for (const tr of tramps) {
+    tr.t++;
+    const top = tr.it.y - TRAMP_TOP, hw = tr.it.w / 2 + 2;
+    for (const st of players()) {
+      const b = st.body, v = b.velocity, sq = Math.sqrt(st.k);
+      if (st.seat || st.hands.some(h => h.pin) || Math.abs(b.position.x - tr.it.x) > hw) continue;
+      const feet = b.position.y + st.STAND, fv = Math.max(v.y, st.fallVy || 0);   // (update() already zeroed vy when the figure counts as grounded)
+      const aNow = !!(st.curInp && st.curInp.jump);
+      const land = fv > 2 && feet >= top - 14 && feet <= top + 10;
+      const hop = aNow && v.y < -5 && feet >= top - 14 && feet <= top + 10;   // A while standing on the mat
+      if (land || hop) {
+        // A just before landing / on the mat: every bounce a little higher; without A the chain starts over
+        st.trampLvl = (aNow || st.aRecent > 0) ? Math.min((st.trampLvl || 0) + 1, 9) : 0;
+        const base = land ? Math.max(10.5, Math.min(fv * 1.05, 13)) : 10.5;
+        Body.setVelocity(b, { x: v.x, y: -(base + 1.3 * st.trampLvl) * sq });
+        st.airMul = (base + 1.3 * st.trampLvl) / 10.5;   // (stickman.js: higher launch = more horizontal reach)
+        st.boostT = 3; st.aRecent = 0;
+        st.jumpCd = 8; st.grounded = false; st.coyote = 0; st.airT = 0;
+        tr.t = 0; Sound.play("boing", Math.min(0.9, 0.5 + 0.05 * st.trampLvl));
+      }
+    }
+    for (const d of dyn) {
+      const b = d.body;
+      if (!(d.marble !== undefined || b.label === "ball" || b.label === "block") || b.isStatic || Math.abs(b.position.x - tr.it.x) > hw + (b.circleRadius || 0)) continue;
+      const bot = b.bounds.max.y;
+      if (b.velocity.y > 1.5 && bot >= top - 4 - b.velocity.y && bot <= top + 10) {
+        Body.setVelocity(b, { x: b.velocity.x, y: -Math.max(9, Math.min(b.velocity.y * 1.05, 13)) });
+        tr.t = 0; Sound.play("boing", 0.35);
+      }
+    }
+  }
+}
 function stepItems() {
+  stepTramps();
   windNow++;
   pushThings();
   stepWater();
@@ -911,7 +977,7 @@ addEventListener("resize", layout);
 
 // ---------------------------------------------------------------- Modes
 const HELP = {
-  play: "Left stick: walk (press it: run) / swing · Right stick: reach hands\nA: jump · RT = action: hold to grab a line / ladder / balloon string (in the air or hanging, release to let go) · tap: crouch + pick up a marble, tap again: drop it · tap at the bed: lie down · tap near a parachute: put it on (RT again: put it down), RB in mid-air: open / close it · tap near an umbrella: pick it up (RB opens / closes it, RT again puts it down) · tap next to a row boat: climb in (left stick rows on water, RT again: get out) · tap near a trumpet: pick it up (one thing at a time, the old one drops), RT again: put it down, RB: play (right stick = note) · 2 controllers = 2 player race (player 2 has long hair; first at the flag wins the level) · reach the finish flag (bottom right): cheering, then the next saved level starts in the bed · Start button: edit mode\n(Keyboard: WASD, Space, C = action like RT, hold a mouse button = grab) · R: reload page",
+  play: "Left stick: walk (press it: run) / swing · Right stick: reach hands\nA: jump · RT = action: hold to grab a line / ladder / balloon string (in the air or hanging, release to let go) · tap: crouch + pick up a marble, tap again: drop it · tap at the bed: lie down · tap near a parachute: put it on (RT again: put it down), RB in mid-air: open / close it · tap near an umbrella: pick it up (RB opens / closes it, RT again puts it down) · tap near a flashlight: pick it up (RB on / off, right stick aims the beam, RT again puts it down) · tap next to a light switch: flip it (dark picture: only flashlights and your own glow reveal it) · tap next to a row boat: climb in (left stick rows on water, RT again: get out) · tap near a trumpet: pick it up (one thing at a time, the old one drops), RT again: put it down, RB: play (right stick = note) · 2 controllers = 2 player race (player 2 has long hair; first at the flag wins the level) · reach the finish flag (bottom right): cheering, then the next saved level starts in the bed · Start button: edit mode\n(Keyboard: WASD, Space, C = action like RT, hold a mouse button = grab) · R: reload page",
   edit: "Draw the surfaces the figure may walk on and climb.\nRight click = erase · Cmd+Z = undo, Cmd+Shift+Z = redo · B = show the background picture (edit mode stays black) · Tab/Start = back to play · K = calibrate projector · Shift+R = reload page",
   keystone: "Drag the four corners until the image fits the wall.\nK = done",
 };
@@ -1021,6 +1087,9 @@ addEventListener("keydown", e => {
     else if (e.code === "Digit3") setTool("boat");
     else if (e.code === "Digit4") setTool("rope");
     else if (e.code === "Digit5") setTool("umbrella");
+    else if (e.code === "Digit6") setTool("trampoline");
+    else if (e.code === "Digit7") setTool("torch");
+    else if (e.code === "Digit8") setTool("switch");
     else if (e.code === "KeyE") setTool("goal");
     else if (e.code === "KeyT") setTool("block");
     else if (e.code === "KeyI") setTool("plane");
@@ -1048,6 +1117,9 @@ function itemHit(p) {
       : it.t === "rope" ? Math.abs(p.x - it.x) < 14 && p.y > it.y - 12 && p.y < it.y + 140
       : it.t === "boat" ? (() => { const g = boatGeo(it); return Math.abs(p.x - it.x) < g.hw + 6 && p.y > it.y - 3 * g.hh - 10 && p.y < it.y + 8; })()
       : it.t === "fountain" ? (() => { const g = fountGeo(it); return Math.abs(p.x - it.x) < g.W + 8 && p.y > it.y - g.tip - 4 && p.y < it.y + 6; })()
+      : it.t === "trampoline" ? Math.abs(p.x - it.x) < it.w / 2 + 6 && p.y > it.y - 24 && p.y < it.y + 8
+      : it.t === "torch" ? Math.abs(p.x - it.x) < 30 && p.y > it.y - 22 && p.y < it.y + 8
+      : it.t === "switch" ? Math.abs(p.x - it.x) < 26 && Math.abs(p.y - it.y) < 34
       : it.t === "parachute" ? Math.hypot(p.x - it.x, p.y - it.y + 10) < 24
       : it.t === "umbrella" ? Math.abs(p.x - it.x) < 32 && p.y > it.y - 20 && p.y < it.y + 8
       : it.t === "trumpet" ? Math.abs(p.x - it.x) < 32 && p.y > it.y - 28 && p.y < it.y + 8
@@ -1073,7 +1145,9 @@ function itemHandles(it) {
   if (it.t === "boat") { const g = boatGeo(it); return [{ n: "s", x: it.x + g.hw + 6 * g.s, y: it.y - g.hh }]; }
   if (it.t === "fountain") { const g = fountGeo(it); return [{ n: "s", x: it.x + g.W + 3 * g.s, y: it.y - g.rim }]; }
   if (it.t === "cloud") return [{ n: "s", x: it.x + 1.6 * it.s, y: it.y + 0.3 * it.s }];
-  if (it.t === "parachute" || it.t === "trumpet" || it.t === "umbrella" || it.t === "goal" || it.t === "rope") return [];
+  if (it.t === "parachute" || it.t === "trumpet" || it.t === "umbrella" || it.t === "goal" || it.t === "torch" || it.t === "switch") return [];
+  if (it.t === "rope") return [{ n: "rlen", x: it.x, y: it.y + ropeLen(it) }];
+  if (it.t === "trampoline") return [{ n: "w", x: it.x + it.w / 2, y: it.y - TRAMP_TOP }];
   if (it.t === "crate" || it.t === "mask") return [{ n: "br", x: it.x + it.w, y: it.y + it.h }];
   if (it.t === "bridge") return [{ n: "a", x: it.x1, y: it.y1 }, { n: "b", x: it.x2, y: it.y2 }];
   if (it.t === "plane") return [{ n: "s", x: it.x + 62 * (it.s || 1) * (it.dir || 1), y: it.y }];
@@ -1155,6 +1229,8 @@ function doDrag(p) {
     else if (it.t === "mask") { it.w = Math.max(20, Math.round(p.x - it.x)); it.h = Math.max(20, Math.round(p.y - it.y)); }
     else if (it.t === "crate") { it.w = Math.max(60, Math.round(p.x - it.x)); it.h = Math.max(56, Math.round(p.y - it.y)); }
     else if (it.t === "bridge") { it[n === "a" ? "x1" : "x2"] = Math.round(p.x); it[n === "a" ? "y1" : "y2"] = Math.round(p.y); }
+    else if (it.t === "trampoline") it.w = Math.max(50, Math.min(260, Math.round(Math.abs(p.x - it.x) * 2)));
+    else if (it.t === "rope") it.rlen = Math.max(40, Math.round(p.y - it.y));   // drag the free end: shorter (or back down to the floor)
     else if (it.t === "block") it.r = Math.max(12, Math.min(60, Math.round(Math.max(Math.abs(p.x - it.x), Math.abs(p.y - it.y)))));
     else if (it.t === "ball") it.r = Math.max(10, Math.min(120, Math.round(Math.hypot(p.x - it.x, p.y - it.y))));
     else if (it.t === "ladder") {
@@ -1198,7 +1274,7 @@ canvas.addEventListener("mousedown", e => {
   const p = toWorld(e);
   if (e.button === 2 || tool === "erase") return erase(p);
   if (e.button !== 0) return;
-  if (["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "fountain", "boat", "rope", "parachute", "trumpet", "umbrella", "goal", "mask", "block", "plane"].includes(tool)) draft = { t: tool, x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+  if (["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "fountain", "boat", "rope", "parachute", "trumpet", "umbrella", "goal", "mask", "block", "plane", "trampoline", "torch", "switch"].includes(tool)) draft = { t: tool, x0: p.x, y0: p.y, x1: p.x, y1: p.y };
   else if (tool === "rect") draft = { t: "rect", x0: p.x, y0: p.y, x1: p.x, y1: p.y };
   else if (tool === "line") {
     if (!draft) draft = { t: "line", pts: [], cur: p };
@@ -1229,9 +1305,12 @@ addEventListener("mousemove", e => {
 const mm = {};
 addEventListener("mouseup", () => {
   if (drag) { const wasSpawn = drag.kind === "spawn"; drag = null; canvas.style.cursor = "grab"; rebuild(); if (wasSpawn) moveStart(); save(); }
-  if (mode === "edit" && draft && ["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "fountain", "boat", "rope", "parachute", "trumpet", "umbrella", "goal", "mask", "block", "plane"].includes(draft.t)) {
+  if (mode === "edit" && draft && ["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "fountain", "boat", "rope", "parachute", "trumpet", "umbrella", "goal", "mask", "block", "plane", "trampoline", "torch", "switch"].includes(draft.t)) {
     const d = draft, dx = d.x1 - d.x0, dy = d.y1 - d.y0; draft = null;
-    if (d.t === "rope") commitItem({ t: "rope", x: Math.round(d.x0), y: Math.round(d.y0) });
+    if (d.t === "rope") {   // click: hangs down to the floor; drag: top and free end as you pull it (like a line)
+      if (Math.abs(dy) < 20) commitItem({ t: "rope", x: Math.round(d.x0), y: Math.round(d.y0) });
+      else commitItem({ t: "rope", x: Math.round(d.x0), y: Math.round(Math.min(d.y0, d.y1)), rlen: Math.max(40, Math.round(Math.abs(dy))) });
+    }
     else if (d.t === "boat") commitItem({ t: "boat", x: Math.round(d.x0), y: Math.round(d.y0), s: Math.max(0.5, Math.min(2.5, Math.round(Math.hypot(dx, dy) / 62 * 20) / 20 || 1)) });
     else if (d.t === "fountain") commitItem({ t: "fountain", x: Math.round(d.x0), y: Math.round(d.y0), s: Math.max(0.4, Math.min(2.5, Math.round(Math.hypot(dx, dy) / 48 * 20) / 20 || 1)) });
     else if (d.t === "hotair") commitItem({ t: "hotair", x: Math.round(d.x0), y: Math.round(d.y0), s: Math.max(0.4, Math.min(2.5, Math.round(Math.hypot(dx, dy) / 52 * 20) / 20 || 1)) });
@@ -1250,6 +1329,9 @@ addEventListener("mouseup", () => {
       commitItem({ t: "ladder", x: Math.round(d.x0 - 23), y: Math.round(dy < 0 ? d.y0 - h : d.y0), w: 46, h });
     } else if (d.t === "ball") commitItem({ t: "ball", x: Math.round(d.x0), y: Math.round(d.y0), r: Math.max(14, Math.min(90, Math.round(Math.hypot(dx, dy)) || 28)) });
     else if (d.t === "parachute") commitItem({ t: "parachute", x: Math.round(d.x0), y: Math.round(d.y0) });
+    else if (d.t === "trampoline") commitItem({ t: "trampoline", x: Math.round(d.x0), y: Math.round(d.y0), w: Math.max(50, Math.min(260, Math.round(Math.abs(dx) * 2) || 100)) });
+    else if (d.t === "torch") commitItem({ t: "torch", x: Math.round(d.x0), y: Math.round(d.y0) });
+    else if (d.t === "switch") commitItem({ t: "switch", x: Math.round(d.x0), y: Math.round(d.y0) });
     else if (d.t === "umbrella") commitItem({ t: "umbrella", x: Math.round(d.x0), y: Math.round(d.y0) });
     else if (d.t === "trumpet") commitItem({ t: "trumpet", x: Math.round(d.x0), y: Math.round(d.y0) });
     else if (d.t === "goal") { Sound.play("tick"); pushUndo(); level.items = level.items.filter(i => i.t !== "goal"); level.items.push({ t: "goal", x: Math.round(d.x0), y: Math.round(d.y0) }); rebuild(); save(); }   // only one goal per level
@@ -1404,25 +1486,53 @@ function drawPlane(x, y, s, dir, tilt, prop) {   // little biplane, (x, y) = whe
 }
 // A carried block is not a free ghost: it must not be pushed through lines, walls (crate!) or other blocks.
 // If it would overlap one, the figure is put back to where it last was free (walking into the wall just stops).
+function ballGuard(st) {   // a ball only counts as its outer shell: if the body ended up inside one (e.g. squeezed between figure and floor), the figure is put back on its surface
+  if (st.seat || st.sleep || st.mantle) return;
+  const b = st.body, S = st.k, a = b.angle, ux = Math.sin(a), uy = -Math.cos(a);
+  const ax = b.position.x + ux * 30 * S, ay = b.position.y + uy * 30 * S, bx = b.position.x - ux * 12 * S, by = b.position.y - uy * 12 * S;   // head centre .. lower torso
+  for (const d of dyn) {
+    const ball = d.body;
+    if (ball.label !== "ball" || ball === st.carry) continue;
+    const R = ball.circleRadius + 9 * S, c = ball.position, vx = bx - ax, vy = by - ay;
+    const t = Math.max(0, Math.min(1, ((c.x - ax) * vx + (c.y - ay) * vy) / (vx * vx + vy * vy)));
+    const px = ax + vx * t, py = ay + vy * t;
+    let nx = px - c.x, ny = py - c.y, dist = Math.hypot(nx, ny);
+    if (dist >= R - 1) continue;
+    if (dist < 0.01) { nx = 0; ny = -1; dist = 1; }
+    nx /= dist; ny /= dist;
+    const push = R - dist;
+    Body.translate(b, { x: nx * push, y: ny * push });
+    const v = b.velocity, vn = v.x * nx + v.y * ny;
+    if (vn < 0) Body.setVelocity(b, { x: v.x - nx * vn, y: v.y - ny * vn });
+    Body.setVelocity(ball, { x: ball.velocity.x - nx * Math.max(0, -vn) * 0.3, y: ball.velocity.y - ny * Math.max(0, -vn) * 0.3 });
+  }
+}
 function carryGuard(stick = stick1) {
   const c = stick.carry;
   if (!c || c.label !== "block") { stick.carryOk = null; return; }
   const q = stick.body.position, r = (c.bounds.max.x - c.bounds.min.x) / 2;
   const blocked = (dx, dy) => {   // block rect, a bit smaller, shifted by (dx, dy); the lower part is left out (feet level)
     const reg = { min: { x: c.position.x + dx - r + 3, y: c.position.y + dy - r + 3 }, max: { x: c.position.x + dx + r - 3, y: c.position.y + dy + r - 9 } };
-    return Query.region(solids, reg).some(b => b !== c && b.label !== "ladder" && b.collisionFilter.category !== 0x0010 && (b.isStatic || b.label === "block"))   // (not the balloon basket: that one carries us);
+    return Query.region(solids, reg).some(b => b !== c && b.label !== "ladder" && b.collisionFilter.category !== 0x0010 && !b.isSensor)   // (not the balloon basket: that one carries us);
   };
-  if (!stick.carryOk) { stick.carryOk = { x: q.x, y: q.y }; return; }
-  if (!blocked(0, 0)) { stick.carryOk = { x: q.x, y: q.y }; return; }
+  const ok = () => { stick.carryOk = { x: q.x, y: q.y, cx: c.position.x, cy: c.position.y }; };
+  if (!stick.carryOk) { ok(); return; }
+  if (!blocked(0, 0)) { ok(); return; }
   const tries = [[stick.carryOk.x - q.x, 0], [0, stick.carryOk.y - q.y], [stick.carryOk.x - q.x, stick.carryOk.y - q.y]];
   for (const [dx, dy] of tries) {
     if (!blocked(dx, dy)) {
       Body.translate(stick.body, { x: dx, y: dy });
       const v = stick.body.velocity; Body.setVelocity(stick.body, { x: dx ? 0 : v.x, y: dy ? 0 : v.y });
       Body.setPosition(c, { x: c.position.x + dx, y: c.position.y + dy });
+      for (const q of [...stick.feet, ...stick.hands]) if (!q.pin) { q.x += dx; q.y += dy; q.px += dx; q.py += dy; }   // limbs were already placed for the old spot
       return;
     }
   }
+  // nothing worked (e.g. the block swung to the other side when the figure turned round): back to the last free state, absolutely
+  const o = stick.carryOk, ddx = o.x - q.x, ddy = o.y - q.y;
+  Body.translate(stick.body, { x: ddx, y: ddy }); Body.setVelocity(stick.body, { x: 0, y: 0 });
+  Body.setPosition(c, { x: o.cx, y: o.cy });
+  for (const h of [...stick.feet, ...stick.hands]) if (!h.pin) { h.x += ddx; h.y += ddy; h.px += ddx; h.py += ddy; }
 }
 function relaunchBlock(d) {
   const b = d.body, r = d.it.r, tops = solids.filter(q => q.isStatic && q.label !== "ladder");
@@ -1516,9 +1626,9 @@ function stepPlanes() {
 // sparkles where an item comes back
 const sparkles = [];
 function loseItems(st, fx = true) {   // dying / new level: the carried parachute / trumpet is gone and lies at its original spot again (ping + sparkle)
-  const had = st.horn || st.chuteWorn || st.brolly;
+  const had = st.horn || st.chuteWorn || st.brolly || st.torch;
   st.loseHeld();
-  for (const list of [chutes, horns, brollies]) for (const c of list) if (c.takenBy === st) {
+  for (const list of [chutes, horns, brollies, torches]) for (const c of list) if (c.takenBy === st) {
     c.taken = false; c.takenBy = null; c.x = c.it.x; c.y = c.it.y;
     if (fx) sparkles.push({ x: c.x, y: c.y - 12, t: 0 });
   }
@@ -1545,6 +1655,73 @@ function drawTrumpetItem(x, y) {   // trumpet lying on the ground (x,y = ground 
   ctx.beginPath(); ctx.ellipse(15, -6, 8, 5, 0, 0, Math.PI * 2); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(28, -2); ctx.lineTo(42, -10); ctx.lineTo(42, 10); ctx.lineTo(28, 2); ctx.closePath(); ctx.fill(); ctx.stroke();
   ctx.restore();
+}
+function drawTrampoline(x, y, w, t) {   // x,y = ground point; t = frames since the last bounce (the mat sags and wobbles)
+  const top = y - TRAMP_TOP, sag = t < 40 ? 9 * Math.exp(-t / 9) * Math.cos(t * 0.55) : 0, hw = w / 2;
+  ctx.save(); ctx.strokeStyle = "#fff"; ctx.fillStyle = "#000"; ctx.lineWidth = 3; ctx.lineJoin = ctx.lineCap = "round"; ctx.shadowColor = "rgba(255,255,255,.5)"; ctx.shadowBlur = 8;
+  ctx.beginPath(); for (const sx of [-1, 1]) { ctx.moveTo(x + sx * (hw - 6), top + 2); ctx.lineTo(x + sx * (hw - 2), y); } ctx.stroke();   // legs
+  ctx.beginPath(); ctx.moveTo(x - hw, top); ctx.quadraticCurveTo(x, top + 2 * sag, x + hw, top); ctx.lineTo(x + hw, top + 5); ctx.quadraticCurveTo(x, top + 5 + 2 * sag, x - hw, top + 5); ctx.closePath(); ctx.fill(); ctx.stroke();   // mat
+  ctx.lineWidth = 2; ctx.beginPath(); for (let i = 1; i < 6; i++) { const f = i / 6, px = x - hw + w * f, py = top + 2 * sag * 2 * f * (1 - f); ctx.moveTo(px, py + 1); ctx.lineTo(px, py + 5); } ctx.stroke();   // springs / stitches
+  ctx.restore();
+}
+function drawTorchItem(x, y) {   // flashlight lying on the ground (x,y = ground point)
+  const k = stick.k || 1;
+  ctx.save(); ctx.translate(x, y - 5 * k); ctx.scale(k * 1.3, k * 1.3); ctx.strokeStyle = "#fff"; ctx.fillStyle = "#000"; ctx.lineWidth = 2.4; ctx.lineJoin = ctx.lineCap = "round"; ctx.shadowColor = "rgba(255,255,255,.5)"; ctx.shadowBlur = 8;
+  ctx.beginPath(); ctx.roundRect(-14, -3.5, 20, 7, 2); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(6, -3.5); ctx.lineTo(13, -6.5); ctx.lineTo(13, 6.5); ctx.lineTo(6, 3.5); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+function drawSwitch(x, y, on) {   // wall light switch (x,y = centre of the plate); the lever is up when the light is on
+  ctx.save(); ctx.strokeStyle = "#fff"; ctx.fillStyle = "#000"; ctx.lineWidth = 3; ctx.lineJoin = ctx.lineCap = "round"; ctx.shadowColor = on ? "#fff" : "rgba(255,255,255,.4)"; ctx.shadowBlur = on ? 12 : 6;
+  ctx.beginPath(); ctx.roundRect(x - 15, y - 24, 30, 48, 6); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.roundRect(x - 7, y - 14, 14, 28, 4); ctx.stroke();
+  ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.roundRect(x - 6, on ? y - 13 : y, 12, 13, 3); ctx.fill();
+  ctx.restore();
+}
+// ---- light: with a switch in the level and the light off the picture goes dark; flashlights (beam stops at walls) and a small glow around
+// every figure / switch reveal it. White only: beams add a faint white haze on top.
+const darkC = document.createElement("canvas"); darkC.width = WORLD.w; darkC.height = WORLD.h;
+function stepBeams() {
+  for (const st of players()) {
+    if (!st.torch) { st.beam = null; continue; }
+    const i = st.curInp || {}, h = st.frontHand();
+    const want = i.hasAim && i.aim && Math.hypot(i.aim.x, i.aim.y) > 0.3 ? Math.atan2(i.aim.y, i.aim.x) : (st.facing > 0 ? 0 : Math.PI);
+    if (st.torchAng === undefined) st.torchAng = want;
+    let da = want - st.torchAng; da = Math.atan2(Math.sin(da), Math.cos(da)); st.torchAng += da * 0.3;
+    if (!st.torchOn) { st.beam = null; continue; }
+    const a = st.torchAng, S = st.k, o = { x: h.x + Math.cos(a) * 22 * S, y: h.y + Math.sin(a) * 22 * S }, R = 560, half = 0.36, pts = [o];
+    for (let r = 0; r <= 20; r++) {
+      const ra = a - half + 2 * half * r / 20, dx = Math.cos(ra), dy = Math.sin(ra);
+      let d = 0;
+      while (d < R) { d += 12; if (Query.point(solids, { x: o.x + dx * d, y: o.y + dy * d }).some(b => b.label !== "ladder" && !b.isSensor && b.collisionFilter.category !== 0x0010)) break; }
+      pts.push({ x: o.x + dx * Math.min(d, R), y: o.y + dy * Math.min(d, R) });
+    }
+    st.beam = { o, pts, R };
+  }
+}
+function drawLighting() {
+  const dark = !lightsOn && level.items.some(it => it.t === "switch"), beams = players().filter(st => st.beam).map(st => st.beam);
+  if (dark) {
+    const d = darkC.getContext("2d");
+    d.globalCompositeOperation = "source-over"; d.clearRect(0, 0, WORLD.w, WORLD.h); d.fillStyle = "rgba(0,0,0,.97)"; d.fillRect(0, 0, WORLD.w, WORLD.h);
+    d.globalCompositeOperation = "destination-out";
+    const glow = (x, y, r, a) => { const g = d.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(1, "rgba(0,0,0,0)"); d.fillStyle = g; d.beginPath(); d.arc(x, y, r, 0, 7); d.fill(); };
+    for (const st of players()) glow(st.body.position.x, st.body.position.y, 85 * st.k + 20, 0.6);
+    for (const it of level.items) if (it.t === "switch") glow(it.x, it.y, 55, 0.8);
+    for (const c of torches) if (!c.taken) glow(c.x, c.y, 40, 0.5);
+    for (const bm of beams) {
+      d.save(); d.beginPath(); bm.pts.forEach((q, i) => (i ? d.lineTo(q.x, q.y) : d.moveTo(q.x, q.y))); d.closePath(); d.clip();
+      const g = d.createRadialGradient(bm.o.x, bm.o.y, 0, bm.o.x, bm.o.y, bm.R); g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(0.65, "rgba(0,0,0,.85)"); g.addColorStop(1, "rgba(0,0,0,0)");
+      d.fillStyle = g; d.fillRect(0, 0, WORLD.w, WORLD.h); d.restore();
+    }
+    d.globalCompositeOperation = "source-over";
+    ctx.drawImage(darkC, 0, 0, WORLD.w, WORLD.h);
+  }
+  for (const bm of beams) {   // the visible beam: a faint white haze
+    ctx.save(); ctx.beginPath(); bm.pts.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath();
+    const g = ctx.createRadialGradient(bm.o.x, bm.o.y, 0, bm.o.x, bm.o.y, bm.R); g.addColorStop(0, "rgba(255,255,255,.34)"); g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g; ctx.fill(); ctx.restore();
+  }
 }
 function drawBrollyItem(x, y) {   // closed umbrella lying on the ground (x,y = ground point)
   const k = stick.k || 1;
@@ -1666,9 +1843,12 @@ function drawItems() {
     for (const bt of boats) drawBoat(bt.it, bt.body.position.x, bt.body.position.y + boatGeo(bt.it).hh, bt.row, bt.bob, bt.body.angle);
     drawWater();
     for (const h of hotairs) drawHotAir(h.it, h.x, h.y);
+    for (const tr of tramps) drawTrampoline(tr.it.x, tr.it.y, tr.it.w, tr.t);
     for (const c of chutes) if (!c.taken) drawChutePack(c.x, c.y);
     for (const c of horns) if (!c.taken) drawTrumpetItem(c.x, c.y);
     for (const c of brollies) if (!c.taken) drawBrollyItem(c.x, c.y);
+    for (const c of torches) if (!c.taken) drawTorchItem(c.x, c.y);
+    for (const it of level.items) if (it.t === "switch") drawSwitch(it.x, it.y, lightsOn);
     for (const it of level.items) if (it.t === "goal") { drawGoal(it.x, it.y, goalT > 0); if (goalT > 0 && !megaParty) drawConfetti(it); }
     for (const c of crates) drawCrate(c.it);
     for (const b of bridges) drawBridge(b.it, b.planks);
@@ -1689,6 +1869,9 @@ function drawItems() {
     else if (it.t === "parachute") drawChutePack(it.x, it.y);
     else if (it.t === "trumpet") drawTrumpetItem(it.x, it.y);
     else if (it.t === "umbrella") drawBrollyItem(it.x, it.y);
+    else if (it.t === "trampoline") drawTrampoline(it.x, it.y, it.w, 99);
+    else if (it.t === "torch") drawTorchItem(it.x, it.y);
+    else if (it.t === "switch") drawSwitch(it.x, it.y, true);
     else if (it.t === "goal") drawGoal(it.x, it.y, false);
     else if (it.t === "block") drawBlock(it.x, it.y, it.r, 0);
     else if (it.t === "plane") drawPlane(it.x, it.y, it.s || 1, it.dir || 1, 0, 0);
@@ -1698,19 +1881,22 @@ function drawItems() {
     else if (it.t === "bridge") drawBridge(it, null);
     else drawBalloon(it.x, it.y, { x: it.x, y: it.y - it.len }, true, it.r || 24);
   }
-  if (mode === "edit" && draft && draft.x0 !== undefined && ["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "fountain", "boat", "rope", "parachute", "trumpet", "umbrella", "goal", "mask", "block", "plane"].includes(draft.t)) {
+  if (mode === "edit" && draft && draft.x0 !== undefined && ["ladder", "ball", "balloon", "crate", "bridge", "cloud", "hotair", "fountain", "boat", "rope", "parachute", "trumpet", "umbrella", "goal", "mask", "block", "plane", "trampoline", "torch", "switch"].includes(draft.t)) {
     ctx.globalAlpha = 0.6;
     const dx = draft.x1 - draft.x0, dy = draft.y1 - draft.y0;
     if (draft.t === "ladder") { const h = Math.max(90, Math.abs(dy)); drawLadder({ x: draft.x0 - 23, y: dy < 0 ? draft.y0 - h : draft.y0, w: 46, h }); }
     else if (draft.t === "parachute") drawChutePack(draft.x0, draft.y0);
     else if (draft.t === "trumpet") drawTrumpetItem(draft.x0, draft.y0);
     else if (draft.t === "umbrella") drawBrollyItem(draft.x0, draft.y0);
+    else if (draft.t === "torch") drawTorchItem(draft.x0, draft.y0);
+    else if (draft.t === "switch") drawSwitch(draft.x0, draft.y0, true);
+    else if (draft.t === "trampoline") drawTrampoline(draft.x0, draft.y0, Math.max(50, Math.min(260, Math.abs(dx) * 2 || 100)), 99);
     else if (draft.t === "goal") drawGoal(draft.x0, draft.y0, false);
     else if (draft.t === "plane") drawPlane(draft.x0, draft.y0, Math.max(0.5, Math.min(2, Math.hypot(dx, dy) / 62 || 1)), dx < 0 ? -1 : 1, 0, 0);
     else if (draft.t === "block") drawBlock(draft.x0, draft.y0, Math.max(12, Math.min(60, Math.hypot(dx, dy) / 2 || 18)), 0);
     else if (draft.t === "mask") drawMaskZone(Math.min(draft.x0, draft.x1), Math.min(draft.y0, draft.y1), Math.abs(dx), Math.abs(dy));
     else if (draft.t === "hotair") drawHotAir({ s: Math.max(0.4, Math.min(2.5, Math.hypot(dx, dy) / 52 || 1)) }, draft.x0, draft.y0);
-    else if (draft.t === "rope") drawRopeLine([{ x: draft.x0, y: draft.y0 }, { x: draft.x0, y: WORLD.h - 6 }]);
+    else if (draft.t === "rope") { const ddy = draft.y1 - draft.y0; drawRopeLine(Math.abs(ddy) < 20 ? [{ x: draft.x0, y: draft.y0 }, { x: draft.x0, y: WORLD.h - 6 }] : [{ x: draft.x0, y: Math.min(draft.y0, draft.y1) }, { x: draft.x0, y: Math.max(draft.y0, draft.y1) }]); }
     else if (draft.t === "boat") drawBoat({ s: Math.max(0.5, Math.min(2.5, Math.hypot(dx, dy) / 62 || 1)) }, draft.x0, draft.y0, 0, 0);
     else if (draft.t === "fountain") drawFountain({ x: draft.x0, y: draft.y0, s: Math.max(0.4, Math.min(2.5, Math.hypot(dx, dy) / 48 || 1)) });
     else if (draft.t === "cloud") drawCloud(draft.x0, draft.y0, Math.max(20, Math.min(160, Math.hypot(dx, dy) || 60)), draft.seed = draft.seed || Math.floor(Math.random() * 1e6));
@@ -1775,6 +1961,7 @@ function render() {
   if (mode === "play") drawSparkles();
   if (mode !== "edit") { stick.draw(ctx); if (twoP && stick2) stick2.draw(ctx); }   // edit mode: the bed alone marks the start point
   if (mode !== "keystone") drawBed(true);
+  if (mode === "play") { stepBeams(); drawLighting(); }
   if (mode === "play") drawLevelTitle();
   else if (mode === "edit" && nextUI.preview > 0) { drawBanner((window.Levels && window.Levels.info() ? window.Levels.info().idx + 1 : 1), Math.min(1, nextUI.preview / 20)); nextUI.preview--; }
   if (mode === "play") {   // mask zones (e.g. the TV): nothing is projected there - not the figure, not the balloon, nothing
@@ -1874,7 +2061,7 @@ function frame(now) {
       }
       stepItems();
       Engine.update(engine, STEP);
-      for (const [st, i] of act) { st.fixPenetration(); carryGuard(st); st.limbs(i); }
+      for (const [st, i] of act) { ballGuard(st); st.fixPenetration(); st.limbs(i); carryGuard(st); }   // (guard after limbs: it must test the block where it really is now, not where it was a frame ago)
       stepGoal();
       for (const [st] of act) {
         const p = st.body.position;
